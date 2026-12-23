@@ -1,1 +1,1 @@
-import fs from 'fs';fs.writeFileSync('index.html',fs.readFileSync('page.html','utf8').replace('@@ART@@',()=>fs.readFileSync('art.js','utf8')).replace('@@WASM@@',()=>fs.readFileSync('out/tomb.wasm').toString('base64')))
+import fs from 'fs';fs.writeFileSync('index.html',fs.readFileSync('page.html','utf8').replace('@@ART@@',()=>fs.readFileSync('art.js','utf8')).replace('@@MUSIC@@',()=>fs.readFileSync('music.js','utf8')).replace('@@WASM@@',()=>fs.readFileSync('out/tomb.wasm').toString('base64')))
