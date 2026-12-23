@@ -42,6 +42,7 @@ main{max-width:1100px;margin:auto;padding:12px 16px 40px}.row{display:flex;flex-
 <p>Every chamber is new, and a bot has already beaten it. How you play decides what comes next.</p></main>
 <script>
 @@ART@@
+@@MUSIC@@
 const WASM="@@WASM@@",CALM=matchMedia('(prefers-reduced-motion:reduce)').matches;
 // The worker runs its own copy of the Blood engine. It digs out chambers, has the bot play them,
 // and keeps the one whose measured difficulty is closest to what was asked for.
@@ -81,6 +82,9 @@ function lost(){tries++;setTimeout(()=>{if(W[1]!==2)return;card(['Caught','Wrapp
 // sound
 function tone(f,d,type='square',v=.05,to=f,wait=0){if(mute||!ac)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime+wait;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(Math.max(30,to),t+d);a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(a).connect(ac.destination);o.start(t);o.stop(t+d)}
 const wake=()=>{try{ac??=new AudioContext();ac.resume()}catch{}};
+let band=null,vol=0;
+setInterval(()=>{if(!ac||ac.state!=='running')return;band??=tombBand(ac);const v=mute?0:state==='pause'?.5:1.8;if(v!==vol){vol=v;band.bus.gain.setTargetAtTime(v,ac.currentTime,v?.4:.05)}band.play(ac.currentTime+.4,[45,48,43,50][(chamber-1)%4],room?.grade>=52)},100);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)ac?.suspend();else ac?.resume()});
 const at=(c,r)=>W[100+r*24+c],hole=(c,r)=>W[500+r*24+c];
 const PUFF=[['#3fd0c0','#ffe08a'],['#d9a35b','#f0c987','#a8712f'],['#2a9d8f','#fff0c2']];
 function puff(c,r,n,k,up=3){if(CALM)n=n/3|0;for(let i=0;i<n;i++)parts.push({x:c*T+24+(Math.random()-.5)*36,y:r*T+24+(Math.random()-.5)*22,vx:(Math.random()-.5)*5,vy:-Math.random()*up*1.6,l:1,c:PUFF[k][i%PUFF[k].length],s:4+Math.random()*7})}
