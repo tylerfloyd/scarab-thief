@@ -21,4 +21,6 @@ WebAssembly builds need `wasm-ld` and a Clang newer than 18. Point `BLOOD_CC` at
 
 ## Deploy
 
-`npx wrangler deploy` publishes `index.html` to Cloudflare.
+Merging to `main` tests, builds and publishes the game to Cloudflare (`.github/workflows/ci.yml`). It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+The misspelled `scarabtheif.com` redirects here through a separate Worker in `redirect/`. The pipeline does not deploy it: run `npx wrangler deploy -c redirect/wrangler.jsonc` after changing it.
