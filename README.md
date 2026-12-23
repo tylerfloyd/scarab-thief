@@ -1,0 +1,24 @@
+# Scarab Thief
+
+An endless dig-and-trap game. The rules, the level maker and the bot are written in Blood 0.0.19 and compiled to WebAssembly. JavaScript draws, plays sound and reads the controls.
+
+- `rules.blood`: movement, digging, crumbling floors, mummies
+- `carve.blood`: the level maker, and how difficulty follows the player
+- `hunt.blood`: the bot that plays each chamber and grades it
+- `wasm.blood`: functions the browser calls
+- `*_tests.blood`: tests
+- `art.js`, `page.html`, `pack.mjs`: art, page, and the script that joins it all into `index.html`
+- `lab.mjs`, `cal.mjs`: measure many chambers at once. `node cal.mjs 30 40` tries 40 at each of six levels
+
+## Build
+
+    blood test
+    mkdir -p out
+    blood build tomb.root -o out/tomb.wasm --cdylib --target wasm32-unknown-unknown
+    node pack.mjs
+
+WebAssembly builds need `wasm-ld` and a Clang newer than 18. Point `BLOOD_CC` at it if it isn't your default.
+
+## Deploy
+
+`npx wrangler deploy` publishes `index.html` to Cloudflare.

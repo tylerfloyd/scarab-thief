@@ -1,0 +1,190 @@
+/// The level maker: stacks floors, then joins and decorates them with handmade pieces.
+///
+/// It aims for a difficulty from 0 to 100 but promises nothing. The bot in hunt.blood is the judge.
+namespace tomb;
+
+@overflow(wrap)
+fn dice(mut s: u32, n: i32) -> i32 {
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    ((s >> 4) % n.to_u32()).to_i32()
+}
+
+fn see(map: [u8], c: i32, r: i32) -> u8 { if inside(c, r) { map[cell(c, r).to_u64()] } else { '=' } }
+
+fn set(mut map: [u8], c: i32, r: i32, t: u8) { if inside(c, r) { map[cell(c, r).to_u64()] = t } }
+
+/// Space between floors, bottom to top. Every plan climbs twelve rows.
+fn gap(plan: i32, i: i32) -> i32 {
+    let code: i32 = if plan == 0 { 3333 } else if plan == 1 { 444 } else if plan == 2 { 543 } else if plan == 3 { 435 }
+        else if plan == 4 { 534 } else if plan == 5 { 345 } else { 453 }
+    let n = code
+    for _ in 0..i { n = n / 10 }
+    n % 10
+}
+
+fn free(busy: [i32; 24], from: i32, to: i32) -> bool {
+    if from < 0 || to > COLS - 1 { return false }
+    for c in from..to + 1 { if busy[c.to_u64()] != 0 { return false } }
+    true
+}
+
+fn claim(mut busy: [i32; 24], from: i32, to: i32) {
+    for c in from..to + 1 { if c >= 0 && c < COLS { busy[c.to_u64()] = 1 } }
+}
+
+fn clear_column(map: [u8], c: i32, from: i32, to: i32) -> bool {
+    for r in from..to { if see(map, c, r) != ' ' { return false } }
+    true
+}
+
+fn firm(t: u8) -> bool { t == '#' || t == '=' }
+
+/// Draws a chamber into `map` and returns how fast its mummies walk.
+@overflow(wrap)
+pub fn carve(seed: u32, d: i32, mut map: [u8]) -> i32 {
+    let s: u32 = (seed * 0x9E37_79B1) | 1
+    for _ in 0..6 { let _ = dice(mut s, 2) }
+    for r: i32 in 0..ROWS { for c: i32 in 0..COLS { set(mut map, c, r, if r == ROWS - 1 { '=' } else { ' ' }) } }
+    let plan = dice(mut s, 7)
+    let low: i32 = ROWS - 1
+    let level: i32 = 0
+    let hoard: i32 = 0
+    while low > 3 {
+        let tall = gap(plan, level)
+        let r = low - tall
+        let top = r == 3
+        for c: i32 in 0..COLS { set(mut map, c, r, '#') }
+        let busy: [i32; 24] = [0i32; 24]
+        if top {
+            let e = 3 + dice(mut s, 18)
+            for y: i32 in 0..3 { set(mut map, e, y, 'X') }
+            claim(mut busy, e - 1, e + 1)
+        }
+        let ladders: i32 = if d < 25 || dice(mut s, 3) == 0 { 3 } else { 2 }
+        for k: i32 in 0..ladders {
+            for _ in 0..30 {
+                let c = if k == 0 { 1 + dice(mut s, 9) } else if k == 1 { 13 + dice(mut s, 10) } else { 1 + dice(mut s, 22) }
+                if free(busy, c - 1, c + 1) && firm(see(map, c, low)) && see(map, c, low + 1) != 'H' && clear_column(map, c, r + 1, low) {
+                    for y in r..low { set(mut map, c, y, 'H') }
+                    claim(mut busy, c - 2, c + 2)
+                    break
+                }
+            }
+        }
+        // A sealed vault hangs under the floor: dig in from above, dig out through its bottom.
+        let vaulted = false
+        if tall >= 5 && dice(mut s, 100) < 45 + d / 2 {
+            for _ in 0..20 {
+                let a = 2 + dice(mut s, 17)
+                let ok = free(busy, a - 1, a + 3)
+                for c in a - 1..a + 4 { if !clear_column(map, c, r + 1, low) { ok = false } }
+                if ok {
+                    for c in a - 1..a + 4 { set(mut map, c, r + 1, '#'); set(mut map, c, r + 2, '#') }
+                    for c in a..a + 3 { set(mut map, c, r + 1, ' ') }
+                    set(mut map, a + dice(mut s, 3), r + 1, '$')
+                    hoard += 1
+                    claim(mut busy, a - 1, a + 3)
+                    vaulted = true
+                    break
+                }
+            }
+        }
+        if tall >= 4 && !vaulted {
+            for _ in 0..20 {
+                let len = 3 + dice(mut s, 4)
+                let a = 1 + dice(mut s, 22 - len)
+                let rung = a + dice(mut s, len)
+                let ok = free(busy, a - 1, a + len) && firm(see(map, rung, low))
+                for c in a..a + len { if !clear_column(map, c, r + 1, low) { ok = false } }
+                if ok {
+                    for c in a..a + len { set(mut map, c, r + 2, '#') }
+                    for y in r + 2..low { set(mut map, rung, y, 'H') }
+                    set(mut map, if rung == a { a + 1 } else { a }, r + 1, '$')
+                    hoard += 1
+                    break
+                }
+            }
+        }
+        if dice(mut s, 100) < 55 {
+            for _ in 0..20 {
+                let len = 3 + dice(mut s, 3)
+                let a = 2 + dice(mut s, 19 - len)
+                if free(busy, a - 1, a + len) {
+                    for c in a..a + len { set(mut map, c, r, ' '); set(mut map, c, r - 1, '-') }
+                    claim(mut busy, a - 1, a + len)
+                    break
+                }
+            }
+        }
+        if dice(mut s, 100) < 20 + d {
+            for _ in 0..20 {
+                let len = 2 + dice(mut s, 2 + d / 34)
+                let a = 1 + dice(mut s, 22 - len)
+                if free(busy, a, a + len - 1) {
+                    for c in a..a + len { set(mut map, c, r, 'c') }
+                    claim(mut busy, a - 1, a + len)
+                    break
+                }
+            }
+        }
+        if dice(mut s, 3) == 0 {
+            let a = 1 + dice(mut s, 20)
+            if free(busy, a, a + 2) { for c in a..a + 3 { set(mut map, c, r, '=') }; claim(mut busy, a, a + 2) }
+        }
+        if d > 12 && dice(mut s, 100) < 35 {
+            for _ in 0..12 {
+                let c = 5 + dice(mut s, 14)
+                if free(busy, c, c) && firm(see(map, c, low)) && clear_column(map, c, r + 1, low) {
+                    for y in r + 1..low { set(mut map, c, y, '=') }
+                    break
+                }
+            }
+        }
+        low = r
+        level += 1
+    }
+    let start: i32 = 11
+    for _ in 0..60 { start = 1 + dice(mut s, 22); if see(map, start, ROWS - 2) == ' ' { break } }
+    set(mut map, start, ROWS - 2, 'M')
+    let want = 4 + d / 16 + dice(mut s, 3)
+    for _ in 0..400 {
+        if hoard >= want { break }
+        let c = dice(mut s, COLS)
+        let r = 2 + dice(mut s, ROWS - 3)
+        let under = see(map, c, r + 1)
+        if see(map, c, r) != ' ' || !(firm(under) || under == 'c') { continue }
+        let near = r == ROWS - 2 && c - start < 4 && start - c < 4
+        for k in c - 3..c + 4 { if see(map, k, r) == '$' && inside(k, r) { near = true } }
+        if near { continue }
+        set(mut map, c, r, '$')
+        hoard += 1
+    }
+    let count = 1 + d / 24 + (if dice(mut s, 24) < d % 24 { 1 } else { 0 })
+    let placed: i32 = 0
+    for _ in 0..300 {
+        if placed >= count { break }
+        let c = dice(mut s, COLS)
+        let r = 2 + dice(mut s, 9)
+        if see(map, c, r) == ' ' && firm(see(map, c, r + 1)) { set(mut map, c, r, 'G'); placed += 1 }
+    }
+    15 + d * 15 / 100
+}
+
+/// Moves a player's level after a chamber. Speed alone never decides it.
+///
+/// `par` is the bot's time, `deaths` counts failed tries, `close` counts near misses.
+pub fn adjust(level: i32, ticks: i32, par: i32, deaths: i32, close: i32) -> i32 {
+    let step: i32 = if ticks < par * 3 / 2 { 9 } else if ticks < par * 5 / 2 { 6 } else if ticks < par * 4 { 3 } else { 1 }
+    if close >= 6 { step -= 2 }
+    if deaths > 0 { step -= 3 * deaths }
+    std.num.clamp(level + std.num.clamp(step, -14, 9), 0, 100)
+}
+
+/// Difficulty comes in waves: three rising chambers, then a breather.
+pub fn wave(level: i32, chamber: i32) -> i32 {
+    let k = chamber % 4
+    let lift: i32 = if k == 0 { -12 } else if k == 1 { 0 } else if k == 2 { 4 } else { 10 }
+    std.num.clamp(level + lift, 0, 100)
+}

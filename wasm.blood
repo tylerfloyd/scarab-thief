@@ -1,0 +1,47 @@
+/// The browser's doorway. JavaScript owns every buffer and passes it in as a slice.
+namespace tomb;
+
+@export("t_begin")
+pub fn t_begin(mut w: [i32], map: [u8], pace: i32, seed: i32) { begin(mut w, map, pace, seed) }
+
+@export("t_tick")
+pub fn t_tick(mut w: [i32], input: u32) { tick(mut w, input) }
+
+@export("t_carve")
+pub fn t_carve(seed: u32, d: i32, mut map: [u8]) -> i32 { carve(seed, d, mut map) }
+
+@export("t_hunt")
+pub fn t_hunt(start: [i32], width: u32, mut w: [i32], mut beam: [i32], mut pool: [i32], mut log: [i32], mut path: [u8], mut out: [i32]) -> i32 {
+    hunt(start, width.to_u64(), mut w, mut beam, mut pool, mut log, mut path, mut out)
+}
+
+@export("t_grade")
+pub fn t_grade(out: [i32], mummies: i32, pace: i32) -> i32 { grade(out, mummies, pace) }
+
+@export("t_adjust")
+pub fn t_adjust(level: i32, ticks: i32, par: i32, deaths: i32, close: i32) -> i32 { adjust(level, ticks, par, deaths, close) }
+
+@export("t_wave")
+pub fn t_wave(level: i32, chamber: i32) -> i32 { wave(level, chamber) }
+
+/// Keeps the exports alive: a library only contains what its entry reaches.
+@export("t_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 77 {
+        let a: [i32; 1] = [0i32]
+        let b: [i32; 1] = [0i32]
+        let c: [i32; 1] = [0i32]
+        let d: [i32; 1] = [0i32]
+        let e: [i32; 1] = [0i32]
+        let f: [i32; 1] = [0i32]
+        let m: [u8; 1] = [0u8]
+        t_begin(mut a, m, 0, 0)
+        t_tick(mut a, 0)
+        let _ = t_carve(1, 0, mut m)
+        let _ = t_hunt(a, 1, mut b, mut c, mut d, mut e, mut m, mut f)
+        let _ = t_grade(a, 0, 0)
+        let _ = t_adjust(0, 0, 0, 0, 0)
+        let _ = t_wave(0, 0)
+    }
+    flag
+}

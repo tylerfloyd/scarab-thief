@@ -1,0 +1,549 @@
+/// tomb: the rules of the game, one tick at a time.
+///
+/// The whole world is one flat [i32], so a bot can copy it and try things in a private future.
+/// Nothing here reads a clock or a random source: the same inputs always give the same game.
+namespace tomb;
+
+pub const COLS: i32 = 24
+pub const ROWS: i32 = 16
+/// Position units per tile. Positions name an actor's top left corner.
+pub const U: i32 = 480
+pub const HALF: i32 = 240
+
+pub const EMPTY: i32 = 0
+pub const BRICK: i32 = 1
+pub const STONE: i32 = 2
+pub const LADDER: i32 = 3
+pub const ROPE: i32 = 4
+pub const GOLD: i32 = 5
+/// An exit ladder that only appears once every treasure is taken.
+pub const HIDDEN: i32 = 6
+/// Holds until the player steps on it, then drops away for a while.
+pub const CRUMBLE: i32 = 7
+
+// Header cells.
+pub const TICK: u64 = 0
+pub const STATUS: u64 = 1
+pub const LEFT: u64 = 2
+pub const SEED: u64 = 3
+pub const MUMMIES: u64 = 4
+pub const CRUSHED: u64 = 5
+pub const EVENTS: u64 = 6
+pub const PACE: u64 = 7
+pub const DIGGING: u64 = 8
+pub const DIG_AT: u64 = 9
+pub const CLOSE: u64 = 10
+pub const NEAR: u64 = 11
+pub const DIGS: u64 = 12
+/// Floor tiles that are open or giving way. Zero lets a tick skip the whole map.
+pub const LOOSE: u64 = 13
+
+pub const PLAYER: u64 = 16
+pub const STRIDE: u64 = 8
+pub const MAX_MUMMIES: i32 = 8
+pub const TILES: u64 = 100
+pub const HOLES: u64 = 500
+pub const SIZE: u64 = 900
+
+// Status.
+pub const PLAYING: i32 = 0
+pub const WON: i32 = 1
+pub const LOST: i32 = 2
+
+// Input bits.
+pub const IN_LEFT: u32 = 1
+pub const IN_RIGHT: u32 = 2
+pub const IN_UP: u32 = 4
+pub const IN_DOWN: u32 = 8
+pub const IN_DIG_L: u32 = 16
+pub const IN_DIG_R: u32 = 32
+
+// Event bits, for sound and sparkle.
+pub const EV_GOLD: i32 = 1
+pub const EV_DIG: i32 = 2
+pub const EV_TRAP: i32 = 4
+pub const EV_CRUSH: i32 = 8
+pub const EV_OPEN: i32 = 16
+pub const EV_LOST: i32 = 32
+pub const EV_WON: i32 = 64
+pub const EV_STEAL: i32 = 128
+pub const EV_FALL: i32 = 256
+
+pub const RUN: i32 = 40
+pub const FALL: i32 = 48
+pub const DIG_TICKS: i32 = 9
+pub const HOLE_TICKS: i32 = 440
+pub const TRAP_TICKS: i32 = 190
+pub const SHAKE_TICKS: i32 = 26
+/// How long a mummy carries treasure before it loses interest.
+pub const CARRY_TICKS: i32 = 480
+
+// What an actor is doing.
+pub const WALK: i32 = 0
+pub const AIR: i32 = 1
+pub const TRAPPED: i32 = 2
+pub const CLIMB_OUT: i32 = 3
+pub const HANG: i32 = 4
+pub const CLIMB: i32 = 5
+
+/// `skip` is the hole a mummy just escaped, which holds it up until it walks away.
+@derive(Copy, Eq, Show)
+pub struct Actor { x: i32, y: i32, face: i32, mode: i32, timer: i32, gold: i32, skip: i32, moving: i32 }
+
+pub fn load(w: [i32], at: u64) -> Actor {
+    Actor {
+        x: w[at], y: w[at + 1], face: w[at + 2], mode: w[at + 3],
+        timer: w[at + 4], gold: w[at + 5], skip: w[at + 6], moving: w[at + 7],
+    }
+}
+
+pub fn save(mut w: [i32], at: u64, a: Actor) {
+    w[at] = a.x
+    w[at + 1] = a.y
+    w[at + 2] = a.face
+    w[at + 3] = a.mode
+    w[at + 4] = a.timer
+    w[at + 5] = a.gold
+    w[at + 6] = a.skip
+    w[at + 7] = a.moving
+}
+
+pub fn mummy_at(i: i32) -> u64 { PLAYER + STRIDE * (i + 1).to_u64() }
+
+pub fn cell(c: i32, r: i32) -> i32 { r * COLS + c }
+
+pub fn col_of(x: i32) -> i32 { (x + HALF) / U }
+
+pub fn inside(c: i32, r: i32) -> bool { c >= 0 && c < COLS && r >= 0 && r < ROWS }
+
+/// The tile as it stands now: dug bricks are empty and the exit is invisible until it opens.
+pub fn tile(w: [i32], c: i32, r: i32) -> i32 {
+    if !inside(c, r) { return STONE }
+    let i = cell(c, r).to_u64()
+    let t = w[TILES + i]
+    if (t == BRICK || t == CRUMBLE) && w[HOLES + i] > 0 { EMPTY } else if t == HIDDEN || t == GOLD { EMPTY } else { t }
+}
+
+pub fn is_hole(w: [i32], c: i32, r: i32) -> bool { inside(c, r) && w[HOLES + cell(c, r).to_u64()] > 0 }
+
+pub fn solid(t: i32) -> bool { t == BRICK || t == STONE || t == CRUMBLE }
+
+fn event(mut w: [i32], bit: i32) { w[EVENTS] = w[EVENTS] | bit }
+
+@overflow(wrap)
+fn roll(mut w: [i32], n: i32) -> i32 {
+    let s: i32 = w[SEED] * 1103515245 + 12345
+    w[SEED] = s
+    ((s >> 16) & 32767) % n
+}
+
+/// Whether a trapped mummy fills this hole, which makes its head good footing.
+fn head_at(w: [i32], c: i32, r: i32) -> bool {
+    for i in 0..w[MUMMIES] {
+        let g = load(w, mummy_at(i))
+        if g.mode == TRAPPED && col_of(g.x) == c && col_of(g.y) == r { return true }
+    }
+    false
+}
+
+/// Whether something in the tile below holds an actor up.
+fn footing(w: [i32], c: i32, r: i32, skip: i32) -> bool {
+    let t = tile(w, c, r)
+    solid(t) || t == LADDER || (inside(c, r) && cell(c, r) == skip) || (is_hole(w, c, r) && head_at(w, c, r))
+}
+
+fn toward(from: i32, to: i32, by: i32) -> i32 {
+    if from < to { if from + by > to { to } else { from + by } }
+    else if from - by < to { to } else { from - by }
+}
+
+/// Whether the actor is supported where it is.
+fn held(w: [i32], a: Actor) -> bool {
+    let c = col_of(a.x)
+    let r = col_of(a.y)
+    let off = a.y - r * U
+    let t = tile(w, c, r)
+    if t == LADDER { return true }
+    if t == ROPE && off == 0 { return true }
+    if off > 0 { return tile(w, c, r + 1) == LADDER }
+    off == 0 && footing(w, c, r + 1, a.skip)
+}
+
+/// Drops the actor, stopping on floors and catching ropes and ladders on the way.
+fn fall(w: [i32], mut a: Actor) {
+    let c = col_of(a.x)
+    let r = col_of(a.y)
+    let line = r * U
+    let next = a.y + FALL
+    a.mode = AIR
+    a.x = toward(a.x, c * U, RUN)
+    if a.y < line && next >= line {
+        if footing(w, c, r + 1, a.skip) || tile(w, c, r) == ROPE { a.y = line; return }
+    }
+    a.y = next
+}
+
+/// Moves along the ground, a rope or a rung. Returns whether it got anywhere.
+fn walk(w: [i32], mut a: Actor, dir: i32, by: i32) -> bool {
+    let c = col_of(a.x)
+    let r = col_of(a.y)
+    a.face = dir
+    let level = toward(a.y, r * U, by)
+    let far = a.y - r * U
+    a.y = level
+    if far > U / 4 || far < -(U / 4) { return true }
+    let off = (a.x - c * U) * dir
+    if off >= 0 && solid(tile(w, c + dir, r)) { a.x = c * U; return false }
+    a.x += dir * by
+    if off < 0 && off + by > 0 && solid(tile(w, c + dir, r)) { a.x = c * U }
+    a.mode = if tile(w, col_of(a.x), r) == ROPE { HANG } else { WALK }
+    true
+}
+
+fn climb(w: [i32], mut a: Actor, dir: i32, by: i32) -> bool {
+    let c = col_of(a.x)
+    let r = col_of(a.y)
+    let off = a.y - r * U
+    if dir < 0 {
+        let on = tile(w, c, r) == LADDER
+        if !on && !(off > 0 && tile(w, c, r + 1) == LADDER) { return false }
+        let shut = !on || solid(tile(w, c, r - 1))
+        if off <= 0 && shut { return false }
+        a.y = if shut && a.y - by < r * U { r * U } else { a.y - by }
+    } else {
+        if off >= 0 && (solid(tile(w, c, r + 1)) || (is_hole(w, c, r + 1) && head_at(w, c, r + 1))) { return false }
+        a.y += by
+    }
+    a.x = toward(a.x, c * U, by)
+    a.mode = CLIMB
+    true
+}
+
+fn try_dig(mut w: [i32], mut p: Actor, dir: i32) {
+    let c = col_of(p.x) + dir
+    let r = col_of(p.y)
+    p.face = dir
+    if !inside(c, r + 1) || tile(w, c, r + 1) != BRICK { return }
+    let above = w[TILES + cell(c, r).to_u64()]
+    if above != EMPTY && above != HIDDEN { return }
+    w[DIGGING] = DIG_TICKS
+    w[DIG_AT] = cell(c, r + 1)
+    w[DIGS] += 1
+    p.x = col_of(p.x) * U
+    event(mut w, EV_DIG)
+}
+
+fn move_player(mut w: [i32], input: u32) {
+    let p = load(w, PLAYER)
+    p.moving = 0
+    if w[DIGGING] > 0 {
+        w[DIGGING] -= 1
+        if w[DIGGING] == 0 { let at = w[DIG_AT].to_u64(); w[HOLES + at] = HOLE_TICKS; w[LOOSE] += 1 }
+    } else if !held(w, p) {
+        fall(w, mut p)
+    } else {
+        let level = p.y == col_of(p.y) * U
+        let before = p
+        if level && (input & IN_DIG_L) != 0 { try_dig(mut w, mut p, -1) }
+        else if level && (input & IN_DIG_R) != 0 { try_dig(mut w, mut p, 1) }
+        else {
+            let moved = false
+            if (input & IN_UP) != 0 { moved = climb(w, mut p, -1, RUN) }
+            else if (input & IN_DOWN) != 0 { moved = climb(w, mut p, 1, RUN) }
+            if !moved {
+                if (input & IN_LEFT) != 0 { let _ = walk(w, mut p, -1, RUN) }
+                else if (input & IN_RIGHT) != 0 { let _ = walk(w, mut p, 1, RUN) }
+                else if p.mode == AIR { p.mode = WALK }
+            }
+        }
+        if p.x != before.x || p.y != before.y { p.moving = 1 }
+        if p.moving == 0 {
+            let t = tile(w, col_of(p.x), col_of(p.y))
+            p.mode = if t == ROPE { HANG } else if t == LADDER && !footing(w, col_of(p.x), col_of(p.y) + 1, -1) { CLIMB } else { WALK }
+        }
+    }
+    let c = col_of(p.x)
+    let r = col_of(p.y)
+    let i = cell(c, r).to_u64()
+    if p.y == r * U && inside(c, r + 1) {
+        let under = cell(c, r + 1).to_u64()
+        if w[TILES + under] == CRUMBLE && w[HOLES + under] == 0 { w[HOLES + under] = -SHAKE_TICKS; w[LOOSE] += 1 }
+    }
+    if inside(c, r) && w[TILES + i] == GOLD && p.y - r * U < HALF / 2 {
+        w[TILES + i] = EMPTY
+        w[LEFT] -= 1
+        event(mut w, EV_GOLD)
+        if w[LEFT] == 0 { open_exit(mut w) }
+    }
+    if w[LEFT] == 0 && p.y <= 0 { w[STATUS] = WON; event(mut w, EV_WON) }
+    save(mut w, PLAYER, p)
+}
+
+fn open_exit(mut w: [i32]) {
+    event(mut w, EV_OPEN)
+    for i in 0..(COLS * ROWS).to_u64() { if w[TILES + i] == HIDDEN { w[TILES + i] = LADDER } }
+}
+
+/// Whether a mummy believes it can go from one tile to its neighbour. It never suspects holes.
+fn mummy_can(w: [i32], c: i32, r: i32, dc: i32, dr: i32) -> bool {
+    if !inside(c + dc, r + dr) { return false }
+    let raw = w[TILES + cell(c + dc, r + dr).to_u64()]
+    if solid(raw) { return false }
+    let here = tile(w, c, r)
+    if dr == 1 { return true }
+    let under = if inside(c, r + 1) { w[TILES + cell(c, r + 1).to_u64()] } else { STONE }
+    let up = here == LADDER || here == ROPE || solid(under) || under == LADDER
+    if dr == -1 { here == LADDER } else { up }
+}
+
+/// Walking distance from every tile to the target, as a mummy sees it. `far` gets the answer.
+pub fn chart(w: [i32], tc: i32, tr: i32, mut far: [i32; 384]) {
+    for i in 0..384 { far[i] = 9999 }
+    if !inside(tc, tr) { return }
+    let queue: [i32; 384] = [0i32; 384]
+    let head: u64 = 0
+    let tail: u64 = 1
+    queue[0] = cell(tc, tr)
+    far[cell(tc, tr).to_u64()] = 0
+    while head < tail {
+        let at = queue[head]
+        head += 1
+        let c = at % COLS
+        let r = at / COLS
+        for k: i32 in 0..4 {
+            let dc: i32 = if k == 0 { -1 } else if k == 1 { 1 } else { 0 }
+            let dr: i32 = if k == 2 { -1 } else if k == 3 { 1 } else { 0 }
+            let pc = c - dc
+            let pr = r - dr
+            if !inside(pc, pr) || solid(w[TILES + cell(pc, pr).to_u64()]) { continue }
+            let from = cell(pc, pr).to_u64()
+            if far[from] == 9999 && mummy_can(w, pc, pr, dc, dr) {
+                far[from] = far[at.to_u64()] + 1
+                queue[tail] = from.to_i32()
+                tail += 1
+            }
+        }
+    }
+}
+
+/// Picks a direction: 0 left, 1 right, 2 up, 3 down, -1 stay.
+/// Mummy 0 chases. Mummy 1 heads you off. Mummy 2 dawdles until you are near.
+fn decide(mut w: [i32], me: i32, g: Actor) -> i32 {
+    let p = load(w, PLAYER)
+    let pc = col_of(p.x)
+    let pr = col_of(p.y)
+    let c = col_of(g.x)
+    let r = col_of(g.y)
+    let far: [i32; 384] = [0i32; 384]
+    chart(w, pc, pr, mut far)
+    let direct = far[cell(c, r).to_u64()]
+    if me % 3 == 1 && direct > 5 {
+        let ahead = pc
+        for _ in 0..4 { if inside(ahead + p.face, pr) && !solid(w[TILES + cell(ahead + p.face, pr).to_u64()]) { ahead += p.face } }
+        chart(w, ahead, pr, mut far)
+    }
+    if me % 3 == 2 && direct > 9 && roll(mut w, 3) != 0 {
+        let k = roll(mut w, 4)
+        let dc: i32 = if k == 0 { -1 } else if k == 1 { 1 } else { 0 }
+        let dr: i32 = if k == 2 { -1 } else if k == 3 { 1 } else { 0 }
+        if mummy_can(w, c, r, dc, dr) { return k }
+    }
+    let best: i32 = -1
+    let least = far[cell(c, r).to_u64()]
+    for k: i32 in 0..4 {
+        let dc: i32 = if k == 0 { -1 } else if k == 1 { 1 } else { 0 }
+        let dr: i32 = if k == 2 { -1 } else if k == 3 { 1 } else { 0 }
+        if mummy_can(w, c, r, dc, dr) {
+            let d = far[cell(c + dc, r + dr).to_u64()]
+            if d < least { least = d; best = k }
+        }
+    }
+    best
+}
+
+/// Whether an earlier mummy already stands where this one wants to go.
+fn crowded(w: [i32], me: i32, x: i32, y: i32) -> bool {
+    for i in 0..me {
+        let o = load(w, mummy_at(i))
+        let dx = o.x - x
+        let dy = o.y - y
+        if dx < U * 3 / 4 && dx > -(U * 3 / 4) && dy < U * 3 / 4 && dy > -(U * 3 / 4) { return true }
+    }
+    false
+}
+
+fn respawn(mut w: [i32], mut g: Actor) {
+    let c = roll(mut w, COLS)
+    for _ in 0..COLS {
+        if tile(w, c, 0) == EMPTY && tile(w, c, 1) == EMPTY { break }
+        c = (c + 1) % COLS
+    }
+    g.x = c * U
+    g.y = 0
+    g.mode = AIR
+    g.timer = 0
+    g.skip = -1
+    g.moving = -1
+}
+
+/// `moving` holds a mummy's current direction, so it only thinks when it reaches a tile's centre.
+fn move_mummy(mut w: [i32], me: i32) {
+    let g = load(w, mummy_at(me))
+    let pace = w[PACE]
+    let c = col_of(g.x)
+    let r = col_of(g.y)
+    if g.mode == TRAPPED {
+        g.timer -= 1
+        if g.timer <= 0 { g.mode = CLIMB_OUT; g.skip = cell(c, r); g.timer = r - 1 }
+        save(mut w, mummy_at(me), g)
+        return
+    }
+    if g.mode == CLIMB_OUT {
+        g.y = toward(g.y, g.timer * U, pace)
+        if g.y == g.timer * U { g.mode = WALK; g.moving = -1 }
+        save(mut w, mummy_at(me), g)
+        return
+    }
+    if g.skip >= 0 && !(c == g.skip % COLS && r == g.skip / COLS - 1) { g.skip = -1 }
+    if is_hole(w, c, r) && cell(c, r) != g.skip && g.y >= r * U {
+        g.x = c * U
+        g.y = r * U
+        g.mode = TRAPPED
+        g.timer = TRAP_TICKS
+        event(mut w, EV_TRAP)
+        if g.gold > 0 {
+            let up = TILES + cell(c, r - 1).to_u64()
+            if w[up] == EMPTY { w[up] = GOLD; g.gold = 0 }
+        }
+    } else if !held(w, g) {
+        fall(w, mut g)
+        let nr = col_of(g.y)
+        // A mummy dropping into a hole stops at the bottom of it.
+        if is_hole(w, c, nr) && g.y > nr * U { g.y = nr * U }
+        g.moving = -1
+    } else {
+        let centred = g.x == c * U && g.y == r * U
+        if centred || g.moving < 0 { g.moving = decide(mut w, me, g) }
+        let before = g
+        if g.moving == 0 || g.moving == 1 {
+            let dir: i32 = if g.moving == 0 { -1 } else { 1 }
+            let off = (g.x - c * U) * dir
+            let by = if off < 0 && off + pace > 0 { -off } else { pace }
+            if !walk(w, mut g, dir, by) { g.moving = -1 }
+        } else if g.moving == 2 || g.moving == 3 {
+            let dir: i32 = if g.moving == 2 { -1 } else { 1 }
+            let off = (g.y - r * U) * dir
+            let by = if off < 0 && off + pace > 0 { -off } else { pace }
+            if !climb(w, mut g, dir, by) { g.moving = -1 }
+        } else {
+            g.x = toward(g.x, c * U, pace)
+            g.y = toward(g.y, r * U, pace)
+        }
+        if crowded(w, me, g.x, g.y) && !crowded(w, me, before.x, before.y) { g = before }
+    }
+    let nc = col_of(g.x)
+    let nr = col_of(g.y)
+    if g.gold == 0 && inside(nc, nr) && g.x == nc * U && w[TILES + cell(nc, nr).to_u64()] == GOLD && roll(mut w, 4) == 0 {
+        w[TILES + cell(nc, nr).to_u64()] = EMPTY
+        g.gold = 1
+        g.timer = CARRY_TICKS
+        event(mut w, EV_STEAL)
+    } else if g.gold > 0 && g.mode != TRAPPED && g.mode != CLIMB_OUT {
+        g.timer -= 1
+        if g.timer <= 0 && g.x == nc * U && g.y == nr * U && w[TILES + cell(nc, nr).to_u64()] == EMPTY && solid(tile(w, nc, nr + 1)) {
+            w[TILES + cell(nc, nr).to_u64()] = GOLD
+            g.gold = 0
+        }
+    }
+    save(mut w, mummy_at(me), g)
+}
+
+fn heal(mut w: [i32]) {
+    if w[LOOSE] == 0 { return }
+    for i in 0..(COLS * ROWS).to_u64() {
+        if w[HOLES + i] == 0 { continue }
+        if w[HOLES + i] < 0 {
+            w[HOLES + i] += 1
+            if w[HOLES + i] == 0 { w[HOLES + i] = HOLE_TICKS; event(mut w, EV_FALL) }
+            continue
+        }
+        w[HOLES + i] -= 1
+        if w[HOLES + i] > 0 { continue }
+        w[LOOSE] -= 1
+        let c = i.to_i32() % COLS
+        let r = i.to_i32() / COLS
+        let p = load(w, PLAYER)
+        if col_of(p.x) == c && col_of(p.y) == r { lose(mut w) }
+        for k in 0..w[MUMMIES] {
+            let g = load(w, mummy_at(k))
+            if col_of(g.x) == c && col_of(g.y) == r {
+                // A crushed mummy gives back anything it could not drop.
+                if g.gold > 0 { give_back(mut w); g.gold = 0 }
+                respawn(mut w, mut g)
+                save(mut w, mummy_at(k), g)
+                w[CRUSHED] += 1
+                event(mut w, EV_CRUSH)
+            }
+        }
+    }
+}
+
+fn give_back(mut w: [i32]) {
+    w[LEFT] -= 1
+    event(mut w, EV_GOLD)
+    if w[LEFT] == 0 { open_exit(mut w) }
+}
+
+fn lose(mut w: [i32]) {
+    if w[STATUS] == PLAYING { w[STATUS] = LOST; event(mut w, EV_LOST) }
+}
+
+fn touch(mut w: [i32]) {
+    let p = load(w, PLAYER)
+    let near = false
+    for i in 0..w[MUMMIES] {
+        let g = load(w, mummy_at(i))
+        if g.mode == TRAPPED { continue }
+        let dx = if g.x > p.x { g.x - p.x } else { p.x - g.x }
+        let dy = if g.y > p.y { g.y - p.y } else { p.y - g.y }
+        if dx < U * 11 / 20 && dy < U * 13 / 20 { lose(mut w) }
+        if dx < U * 8 / 5 && dy < U * 4 / 5 { near = true }
+    }
+    if near && w[NEAR] == 0 { w[CLOSE] += 1 }
+    w[NEAR] = if near { 30 } else if w[NEAR] > 0 { w[NEAR] - 1 } else { 0 }
+}
+
+/// Advances the world one sixtieth of a second.
+pub fn tick(mut w: [i32], input: u32) {
+    w[EVENTS] = 0
+    if w[STATUS] != PLAYING { return }
+    w[TICK] += 1
+    move_player(mut w, input)
+    if w[STATUS] == WON { return }
+    for i in 0..w[MUMMIES] { move_mummy(mut w, i) }
+    heal(mut w)
+    touch(mut w)
+}
+
+/// Builds a world from map text, one byte per tile.
+pub fn begin(mut w: [i32], map: [u8], pace: i32, seed: i32) {
+    for i in 0..SIZE { w[i] = 0 }
+    w[SEED] = seed
+    w[PACE] = pace
+    for i in 0..(COLS * ROWS).to_u64() {
+        let b = map[i]
+        let x = (i.to_i32() % COLS) * U
+        let y = (i.to_i32() / COLS) * U
+        let t = if b == '#' { BRICK } else if b == '=' { STONE } else if b == 'H' { LADDER } else if b == '-' { ROPE }
+            else if b == '$' { GOLD } else if b == 'X' { HIDDEN } else if b == 'c' { CRUMBLE } else { EMPTY }
+        w[TILES + i] = t
+        if t == GOLD { w[LEFT] += 1 }
+        let fresh = Actor { x, y, face: 1, mode: WALK, timer: 0, gold: 0, skip: -1, moving: 0 }
+        if b == 'M' { save(mut w, PLAYER, fresh) }
+        if b == 'G' && w[MUMMIES] < MAX_MUMMIES {
+            fresh.moving = -1
+            save(mut w, mummy_at(w[MUMMIES]), fresh)
+            w[MUMMIES] += 1
+        }
+    }
+}

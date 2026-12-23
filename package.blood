@@ -1,0 +1,9 @@
+/// tomb: endless sealed chambers, each one beaten by a bot before you see it.
+Package {
+    name: "tomb"
+    src: "."
+    entry: "tomb.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["t_*"] }
+}

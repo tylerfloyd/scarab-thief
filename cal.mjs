@@ -1,0 +1,3 @@
+import {lab} from './lab.mjs';const width=+process.argv[2]||60,per=+process.argv[3]||25;const L=await lab(width);
+for(const d of[0,20,40,60,80,100]){let ok=0,ms=0,g=[],secs=[],dead=[],fails=0;for(let s=1;s<=per;s++){const pace=L.carve(s*104729+d,d);const W=L.I(L.P.w,900);const m=W[4];const t=performance.now();const r=L.hunt();ms+=performance.now()-t;if(r){ok++;g.push(L.x.t_grade(L.P.out,8,m,pace));secs.push(r.ticks/60);dead.push(r.dead)}else if(s<3&&d===40)console.log(L.text(),'\nFAILED')}
+g.sort((a,b)=>a-b);const q=(a,p)=>a.length?a[(a.length-1)*p|0]:'-';console.log(`d=${d} beat ${ok}/${per} avg ${(ms/per).toFixed(0)}ms grade ${q(g,.1)}/${q(g,.5)}/${q(g,.9)} secs ${secs.sort((a,b)=>a-b)[secs.length/2|0]?.toFixed(0)} dead ${dead.sort((a,b)=>a-b)[dead.length/2|0]}`)}

@@ -1,0 +1,51 @@
+namespace tomb;
+
+fn zeros(n: u64) -> Vec<i32> {
+    let v = Vec.with_capacity<i32>(n)
+    for _ in 0..n { v.push(0) }
+    move v
+}
+
+fn bytes(n: u64) -> Vec<u8> {
+    let v = Vec.with_capacity<u8>(n)
+    for _ in 0..n { v.push(0) }
+    move v
+}
+
+/// Lets the bot loose, then replays its moves in a fresh world. Returns whether both agree on a win.
+fn proven(start: [i32]) -> bool {
+    let width: u64 = 24
+    let w = zeros(SIZE)
+    let beam = zeros(SIZE * width)
+    let pool = zeros(SIZE * width * ACTIONS)
+    let log = zeros(MAX_BEATS * width)
+    let path = bytes(MAX_BEATS)
+    let out = zeros(8)
+    if hunt(start, width, mut w, mut beam, mut pool, mut log, mut path, mut out) == 0 { return false }
+    let again = zeros(SIZE)
+    for i in 0..SIZE { again[i] = start[i] }
+    for b in 0..out[4].to_u64() { for _ in 0..BEAT { tick(mut again, path[b].to_u32()) } }
+    again[STATUS] == WON && again[TICK] == out[0]
+}
+
+test "the bot breaks into a sealed vault and gets out again" {
+    let w = world([" X", " X", " X", "#H##########", " H#   $#", " H#######", " H", "MH", "============"], 24)
+    assert proven(w)
+}
+
+test "the bot admits when treasure cannot be reached" {
+    let w = world([" X", " X", " X", "#H######", " H =====", " H =$ =", "MH =====", "========"], 24)
+    assert !proven(w)
+}
+
+test "good play raises the level and dying lowers it" {
+    assert adjust(20, 1000, 1000, 0, 0) > 20
+    assert adjust(20, 9000, 1000, 3, 9) < 20
+    assert adjust(100, 1, 1000, 0, 0) == 100
+    assert adjust(0, 9000, 1000, 9, 9) == 0
+}
+
+test "every fourth chamber is a breather" {
+    assert wave(50, 4) < wave(50, 3)
+    assert wave(50, 4) < wave(50, 5)
+}

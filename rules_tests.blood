@@ -1,0 +1,98 @@
+namespace tomb;
+
+fn world(rows: [str], pace: i32) -> Vec<i32> {
+    let map: Vec<u8> = []
+    for r in 0..ROWS.to_u64() {
+        for c in 0..COLS.to_u64() {
+            map.push(if r < rows.len() && c < rows[r].len() { rows[r].byte(c) } else if r + 1 == ROWS.to_u64() { '=' } else { ' ' })
+        }
+    }
+    let w: Vec<i32> = []
+    for _ in 0..SIZE { w.push(0) }
+    begin(mut w, map, pace, 7)
+    move w
+}
+
+fn hold(mut w: Vec<i32>, input: u32, ticks: i32) { for _ in 0..ticks { tick(mut w, input) } }
+
+test "walking off a ledge drops you to the floor below" {
+    let w = world(["", "M", "##", "", "", "========"], 24)
+    hold(mut w, IN_RIGHT, 60)
+    let p = load(w, PLAYER)
+    assert p.y == 4 * U
+}
+
+test "a rope holds you until you let go" {
+    let w = world(["", "M---", "#", "", "======"], 24)
+    hold(mut w, IN_RIGHT, 24)
+    assert load(w, PLAYER).y == U
+    assert load(w, PLAYER).mode == HANG
+    hold(mut w, IN_DOWN, 40)
+    assert load(w, PLAYER).y == 3 * U
+}
+
+test "a ladder goes up and back down" {
+    let w = world(["", "", " H", " H", "MH", "======"], 24)
+    hold(mut w, IN_RIGHT, 12)
+    hold(mut w, IN_UP, 80)
+    assert load(w, PLAYER).y == U
+    hold(mut w, IN_DOWN, 80)
+    assert load(w, PLAYER).y == 4 * U
+}
+
+test "a dug hole opens and then heals" {
+    let w = world(["", " M  ", "####", "===="], 24)
+    tick(mut w, IN_DIG_R)
+    hold(mut w, 0, 12)
+    assert tile(w, 2, 2) == EMPTY
+    hold(mut w, 0, HOLE_TICKS + 5)
+    assert tile(w, 2, 2) == BRICK
+}
+
+test "a mummy falls in the hole, and its head can be walked on" {
+    let w = world(["", " M     G", "########", "========"], 24)
+    tick(mut w, IN_DIG_R)
+    let caught = false
+    for _ in 0..200 { tick(mut w, 0); if load(w, mummy_at(0)).mode == TRAPPED { caught = true; break } }
+    assert caught
+    hold(mut w, IN_RIGHT, 40)
+    assert w[STATUS] == PLAYING
+    assert load(w, PLAYER).y == U
+    assert load(w, PLAYER).x > 3 * U
+}
+
+test "falling into your own hole ends badly" {
+    let w = world(["", " M  ", "####", "===="], 24)
+    tick(mut w, IN_DIG_R)
+    hold(mut w, 0, 12)
+    hold(mut w, IN_RIGHT, HOLE_TICKS)
+    assert w[STATUS] == LOST
+}
+
+test "taking the last treasure opens the exit, and climbing it wins" {
+    let w = world(["  X", "  X", r"$MX", "===="], 24)
+    assert tile(w, 2, 1) == EMPTY
+    hold(mut w, IN_LEFT, 14)
+    assert w[LEFT] == 0
+    assert tile(w, 2, 1) == LADDER
+    hold(mut w, IN_RIGHT, 24)
+    hold(mut w, IN_UP, 60)
+    assert w[STATUS] == WON
+}
+
+test "a mummy that catches you ends the round" {
+    let w = world(["", "M     G", "========"], 24)
+    hold(mut w, 0, 200)
+    assert w[STATUS] == LOST
+}
+
+test "a crumbling floor holds for a moment and then drops you" {
+    let w = world(["", "M", "#cc#", "", "", "======"], 24)
+    hold(mut w, IN_RIGHT, 12)
+    assert load(w, PLAYER).y == U
+    hold(mut w, 0, 90)
+    assert load(w, PLAYER).y == 4 * U
+    hold(mut w, 0, HOLE_TICKS)
+    assert tile(w, 1, 2) == CRUMBLE
+    assert w[LOOSE] == 0
+}
