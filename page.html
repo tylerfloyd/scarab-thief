@@ -55,7 +55,7 @@ function digger(){let x,P,boot;const N=900,V=30;onmessage=async e=>{const m=e.da
   postMessage({...best,tossed,id:m.id,want:m.want})}}
 {
 const $=i=>document.getElementById(i),C=$('c'),ctx=C.getContext('2d'),U=480;
-let x,wp,mp,op,prev,worker,state='wait',room=null,pool=[],asked=0,chamber=1,level=6,best=1,tries=0,tossed=0,replay=null,step=0,acc=0,last=0,bits=0,padBits=0,latch=0,parts=[],shake=0,mute=false,ac=null,openAt=0,total=0,exitCol=0,wipe=0,need=null,after=null,run=0,sky=0;
+let x,wp,mp,op,prev,worker,state='wait',room=null,pool=[],asked=0,chamber=1,level=6,best=1,tries=0,tossed=0,replay=null,step=0,acc=0,last=0,bits=0,padBits=0,joy=0,joyWas=0,latch=0,parts=[],shake=0,mute=false,ac=null,openAt=0,total=0,exitCol=0,wipe=0,need=null,after=null,run=0,sky=0;
 const keys=new Set();
 try{const s=JSON.parse(localStorage.getItem('scarab')||'{}');chamber=s.chamber||1;level=s.level??6;best=s.best||1}catch{}
 const keep=()=>{try{localStorage.setItem('scarab',JSON.stringify({chamber,level,best}))}catch{}};
@@ -85,7 +85,7 @@ const at=(c,r)=>W[100+r*24+c],hole=(c,r)=>W[500+r*24+c];
 const PUFF=[['#3fd0c0','#ffe08a'],['#d9a35b','#f0c987','#a8712f'],['#2a9d8f','#fff0c2']];
 function puff(c,r,n,k,up=3){if(CALM)n=n/3|0;for(let i=0;i<n;i++)parts.push({x:c*T+24+(Math.random()-.5)*36,y:r*T+24+(Math.random()-.5)*22,vx:(Math.random()-.5)*5,vy:-Math.random()*up*1.6,l:1,c:PUFF[k][i%PUFF[k].length],s:4+Math.random()*7})}
 const tileOf=o=>[(W[o]+240)/U|0,(W[o+1]+240)/U|0];
-function sim(){prev.set(W);const inp=replay?(replay[step/12|0]??0):bits|padBits|latch;latch=0;step++;x.t_tick(wp,900,inp);const e=W[6],[c,r]=tileOf(16);
+function sim(){prev.set(W);const inp=replay?(replay[step/12|0]??0):bits|padBits|joy|latch;latch=0;step++;x.t_tick(wp,900,inp);const e=W[6],[c,r]=tileOf(16);
   if(e&1){const n=total-W[2];tone(440*1.06**n,.09,'square',.05,660*1.06**n);tone(660*1.06**n,.14,'square',.05,880*1.06**n,.08);puff(c,r,12,0)}
   if(e&2){tone(140,.12,'sawtooth',.06,60);puff(W[9]%24,W[9]/24|0,14,1,2)}
   if(e&4){tone(300,.25,'triangle',.09,90);shake=5}
@@ -113,7 +113,7 @@ function scene(a){g=ctx;g.save();if(shake>0&&!CALM){g.translate((Math.random()-.
   if(wipe>0){wipe-=CALM?1:.035;const y=(1-wipe)*860;R(0,y,1152,768,'#e2ae66');for(let i=0;i<30;i++)O(i*40,y,16+(i*7)%13,'#e2ae66')}
   const m=state==='pause'?'Paused':replay&&state==='play'?'Bot playing':state==='ready'?'Move to start':'';if(m){g.font='400 34px "Lilita One",Impact,sans-serif';g.textAlign='center';g.lineWidth=8;g.strokeStyle='#3a2013';g.lineJoin='round';g.strokeText(m,576,752);g.fillStyle='#fff0c2';g.fillText(m,576,752)}
   g.restore();$('got').textContent=(total-W[2])+' of '+total;$('time').textContent=(W[0]/60).toFixed(1)}
-function frame(t){const dt=Math.min(60,t-last);last=t;now=t;if(state==='ready'&&(bits|padBits|latch))state='play';
+function frame(t){const dt=Math.min(60,t-last);last=t;now=t;joypad();if(state==='ready'&&(bits|padBits|joy|latch))state='play';
   if(state==='play'){acc+=dt;while(acc>=1000/60&&state==='play'){acc-=1000/60;sim()}}else acc=0;if(room)scene(state==='play'?acc/(1000/60):1);requestAnimationFrame(frame)}
 // controls
 const K={ArrowLeft:1,a:1,ArrowRight:2,d:2,ArrowUp:4,w:4,ArrowDown:8,s:8,z:16,q:16,x:32,e:32},nm=e=>e.key.length===1?e.key.toLowerCase():e.key,sum=()=>{bits=0;for(const k of keys)bits|=K[k]};
@@ -132,6 +132,18 @@ $('bot').onclick=()=>{wake();if(!room||state==='wait'||W[1]===1&&!replay)return;
 $('skip').onclick=()=>{level=x.t_adjust(level,room.par*9,room.par,3,0);keep();$('skip').hidden=true;enter()};
 $('mute').onclick=()=>{mute=!mute;$('mute').setAttribute('aria-pressed',mute)};
 let sure=0;$('fresh').onclick=()=>{if(chamber>1&&Date.now()-sure>4000){sure=Date.now();$('fresh').textContent='Start over from chamber 1?';setTimeout(()=>$('fresh').textContent='New tomb',4000);return}sure=0;$('fresh').textContent='New tomb';chamber=1;level=6;keep();pool=[];run++;ask(target(level,1),600);enter()};
+// Game controllers, in the browser's standard layout. Bits above 32 are menu buttons.
+const JOY=[[14,1],[15,2],[12,4],[13,8],[2,16],[4,16],[6,16],[1,32],[5,32],[7,32],[0,64],[9,128],[8,256],[3,512]];
+function joypad(){let m=0;if(document.hasFocus())for(const p of navigator.getGamepads?.()??[]){if(!p?.connected||p.mapping!=='standard')continue;
+    for(const[i,b]of JOY)if(p.buttons[i]?.pressed)m|=b;
+    const[X=0,Y=0]=p.axes;if(Math.hypot(X,Y)>.5)m|=Math.abs(X)>Math.abs(Y)?(X<0?1:2):(Y<0?4:8)}
+  const hit=m&~joyWas;joyWas=m;joy=m&63;if(!hit)return;wake();
+  if(state==='card'){if(hit&64)go();else if(hit&512&&!$('skip').hidden)$('skip').click();return}
+  if(hit&256){again();return}
+  if(hit&128)state=state==='play'?'pause':state==='pause'?'play':state;
+  if(hit&63){if(replay&&state==='play'){begin();return}if(state==='pause')state='play';latch|=hit&63}}
+addEventListener('gamepadconnected',()=>{$('keys').hidden=false;$('keys').textContent='Move with the stick or D-pad. Dig left with X or the left shoulder, dig right with B or the right shoulder. A starts, Menu pauses, View restarts and Y skips. On PlayStation, X, B, A and Y are Square, Circle, Cross and Triangle.'});
+addEventListener('gamepaddisconnected',()=>{if(state==='play'&&!replay)state='pause'});
 if(matchMedia('(pointer:coarse)').matches)$('keys').hidden=true;
 const raw=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));
 WebAssembly.instantiate(raw).then(m=>{x=m.instance.exports;wp=x.blood_alloc(3600,8);mp=x.blood_alloc(384,8);W=new Int32Array(x.memory.buffer,wp,900);
