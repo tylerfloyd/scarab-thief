@@ -1,0 +1,10 @@
+// Plays the engine packed inside index.html: every run the bot wins must win again when replayed.
+import fs from 'fs';import {lab} from './lab.mjs';
+const page=fs.readFileSync('index.html','utf8'),packed=page.match(/const WASM="([^"]+)"/)?.[1];
+if(packed!==fs.readFileSync('out/tomb.wasm').toString('base64'))throw Error('index.html does not contain out/tomb.wasm');
+const L=await lab(30);let won=0,tried=0;
+for(const d of[0,20,40,60,80,100])for(let s=1;s<=5;s++){tried++;const seed=s*104729+d;L.carve(seed,d);const r=L.hunt();if(!r)continue;
+  L.carve(seed,d);for(let i=0;i<r.path.length*12;i++)L.x.t_tick(L.P.w,900,r.path[i/12|0]);
+  const w=L.I(L.P.w,900);if(w[1]!==1||w[0]!==r.ticks)throw Error(`replay differs: seed ${seed}, difficulty ${d}`);won++}
+console.log(`bot won ${won} of ${tried}, every win replayed exactly`);
+if(won<tried/2)throw Error('the bot wins too few chambers');

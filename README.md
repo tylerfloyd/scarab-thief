@@ -21,4 +21,4 @@ WebAssembly builds need `wasm-ld` and a Clang newer than 18. Point `BLOOD_CC` at
 
 ## Deploy
 
-`npx wrangler deploy` publishes `index.html` to Cloudflare.
+Merging to `main` tests, builds and publishes the game to Cloudflare (`.github/workflows/ci.yml`). It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
