@@ -7,7 +7,7 @@ final class Game: SKScene {
   private let art = Art(), digger = Digger(), world = World(), sound = Sound()
   private var prev = [Int32](repeating: 0, count: 900)
   private var phase = Phase.digging, room: Room?
-  private var chamber: Int32 = 1, level: Int32 = 6, tries: Int32 = 0, total = 0
+  private var chamber: Int32 = 1, level: Int32 = 6, best: Int32 = 1, tries: Int32 = 0, total = 0
   private var held: UInt32 = 0, latch: UInt32 = 0, last = 0.0, spare = 0.0, now = 0.0, step = 0
   private var onGo: () -> Void = {}, goal = ""
   private let botPlays = ProcessInfo.processInfo.arguments.contains("-bot")
@@ -56,9 +56,10 @@ final class Game: SKScene {
     write(small, 36, CGPoint(x: 960, y: 520), .center, in: cardNode)
     write(button, 44, CGPoint(x: 960, y: 420), .center, in: cardNode)
     button.fontColor = UIColor(red: 1, green: 0.81, blue: 0.3, alpha: 1)
-    show("Scarab Thief", "Steal every scarab, then climb out the top. Dig holes to trap the mummies.", "to play") { [self] in next() }
-    phase = .card
-    sound.music(chamber: 1)
+    if !botPlays, let saved = UserDefaults.standard.array(forKey: "progress") as? [Int] { chamber = Int32(saved[0]); level = Int32(saved[1]); best = Int32(saved[2]) }
+    let again = chamber > 1
+    show("Scarab Thief", again ? "You’re at chamber \(chamber). Your deepest is \(best)." : "Steal every scarab, then climb out the top. Dig holes to trap the mummies.", again ? "to keep going" : "to play") { [self] in next() }
+    sound.music(chamber: chamber)
     if botPlays { onGo() }
   }
 
@@ -102,7 +103,8 @@ final class Game: SKScene {
     run(.wait(forDuration: 0.6)) { [self] in
       if won {
         level = t_adjust(level, world.w[0], room!.par, tries, world.w[10])
-        chamber += 1
+        chamber += 1; best = max(best, chamber)
+        if !botPlays { UserDefaults.standard.set([Int(chamber), Int(level), Int(best)], forKey: "progress") }
         let mine = String(format: "%.1f", Double(world[0]) / 60), bots = String(format: "%.1f", Double(room!.par) / 60)
         show("Chamber \(chamber - 1) cleared", "\(mine) s. The bot took \(bots) s.", "to go deeper") { [self] in next() }
       } else {

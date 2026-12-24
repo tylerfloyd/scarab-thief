@@ -32,6 +32,7 @@ The misspelled `scarabtheif.com` redirects here through a separate Worker in `re
 ```sh
 apple-tv/build-engine.sh            # compile the rules for Apple TV and copy art.js; run after changing either
 node apple-tv/render-music.mjs      # only after changing music.js: records it as loops (needs Chrome)
+node apple-tv/render-icon.mjs       # only after changing the scarab in art.js: redraws the app icon (needs Chrome)
 open apple-tv/ScarabThief.xcodeproj # pick your team under Signing, pick your Apple TV, press Run
 ```
 
