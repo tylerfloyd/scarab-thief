@@ -109,9 +109,10 @@ const pose=(o,a)=>[(prev[o]+(W[o]-prev[o])*a)/10,(prev[o+1]+(W[o+1]-prev[o+1])*a
 function clip(X,Y,w,h,f){g.save();g.beginPath();g.rect(X,Y,w,h);g.clip();f();g.restore()}
 // The torch: everything is lit until you move, then only what is near you, with eyes and scarabs glinting beyond.
 function dark(a){const v=Math.min(1,W[0]/90);if(!v)return;const[X,Y]=pose(16,a),q=g.createRadialGradient(X+24,Y+20,60,X+24,Y+20,225);q.addColorStop(0,'rgba(12,6,14,0)');q.addColorStop(1,`rgba(12,6,14,${.96*v})`);g.fillStyle=q;g.fillRect(0,0,1152,768);
+  if(W[15]&&W[0]>480)R(0,x.t_sand(wp,900)/10,1152,4,`rgba(243,205,132,${.45*v})`);
   const lit=(x,y)=>Math.hypot(x-X-24,y-Y-20)<150;
   for(let i=0;i<384;i++)if(W[100+i]===5){const x=i%24*T+24,y=(i/24|0)*T+27;if(!lit(x,y)){g.globalAlpha=1-.65*v;TOMB.gold(x,y,0,W[14]===i+1);g.globalAlpha=1}}
-  for(let i=0;i<W[4];i++){const o=24+i*8,[x,y]=pose(o,a),s=W[o+2]||1;if(!lit(x+24,y+9))for(const e of[2,8])O(x+24+e*s,y+9,2.6,W[14]<0?'#ff4a3a':'#7dff9b')}}
+  for(let i=0;i<W[4];i++){const o=24+i*8,[x,y]=pose(o,a),s=W[o+2]||1;if(!lit(x+24,y+9)){g.save();g.translate(x+24+5*s-6,y+6);TOMB.eyes(W[14]<0);g.restore()}}}
 function scene(a){g=ctx;g.save();if(shake>0&&!CALM){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85;if(shake<.4)shake=0}
   g.drawImage(walls[sky],0,0);
   for(let r=0;r<16;r++)for(let c=0;c<24;c++){const k=at(c,r),X=c*T,Y=r*T,h=hole(c,r);

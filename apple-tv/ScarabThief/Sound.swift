@@ -54,6 +54,7 @@ final class Sound {
   func effects(_ events: Int, taken: Int) {
     let pitch = pow(1.06, Double(taken))
     if events & 1 != 0 { play([(440 * pitch, 660 * pitch, 0.09, .square, 0.05, 0), (660 * pitch, 880 * pitch, 0.14, .square, 0.05, 0.08)]) }
+    if events & 512 != 0 { play([(233, 110, 0.5, .saw, 0.06, 0), (220, 52, 0.7, .saw, 0.06, 0.1)]) }
     if events & 2 != 0 { play([(140, 60, 0.12, .saw, 0.06, 0)]) }
     if events & 4 != 0 { play([(300, 90, 0.25, .triangle, 0.09, 0)]) }
     if events & 8 != 0 { play([(90, 40, 0.3, .saw, 0.07, 0)]) }
