@@ -96,3 +96,68 @@ test "a crumbling floor holds for a moment and then drops you" {
     assert tile(w, 1, 2) == CRUMBLE
     assert w[LOOSE] == 0
 }
+
+test "taking the cursed scarab makes the mummies faster" {
+    let w = world(["", "M$     $", "########"], 20)
+    twist(mut w, CURSED, 0)
+    w[CURSE] = cell(1, 1) + 1
+    hold(mut w, IN_RIGHT, 14)
+    assert w[CURSE] == -1
+    assert w[PACE] == 28
+}
+
+test "other scarabs leave the mummies alone" {
+    let w = world(["", "M$     $", "########"], 20)
+    twist(mut w, CURSED, 0)
+    w[CURSE] = cell(7, 1) + 1
+    hold(mut w, IN_RIGHT, 14)
+    assert w[LEFT] == 1
+    assert w[PACE] == 20
+}
+
+test "the curse always lands on a scarab" {
+    for seed: i32 in 1..40 {
+        let w = world(["", "M $  $ $", "########"], 20)
+        w[SEED] = seed * 7919
+        twist(mut w, CURSED, 0)
+        assert w[TILES + (w[CURSE] - 1).to_u64()] == GOLD
+    }
+}
+
+fn low_world() -> Vec<i32> {
+    let v = world(["", "$", "##", "", "", "", "", "", "", "", "", "", "", "", "M"], 20)
+    move v
+}
+
+test "sand waits, then buries a thief who stays low" {
+    let w = low_world()
+    twist(mut w, SANDY, 1200)
+    hold(mut w, 0, SAND_WAIT)
+    assert sand_top(w) == 15 * U
+    assert w[STATUS] == PLAYING
+    hold(mut w, 0, 100)
+    assert w[STATUS] == LOST
+}
+
+test "a scarab lost under the sand ends the run" {
+    let w = world(["", "M", "##", "", "", "", "", "", "", "", "", "", "", "", "$"], 20)
+    twist(mut w, SANDY, 1200)
+    hold(mut w, 0, SAND_WAIT + 100)
+    assert w[STATUS] == LOST
+}
+
+test "sand stops below the top floor" {
+    let w = world(["$", "", "M", "##"], 20)
+    twist(mut w, SANDY, 600)
+    hold(mut w, 0, 3000)
+    assert sand_top(w) == 3 * U
+    assert w[STATUS] == PLAYING
+}
+
+test "a plain chamber has no sand and no curse" {
+    let w = low_world()
+    twist(mut w, DARK, 0)
+    hold(mut w, 0, 3000)
+    assert w[STATUS] == PLAYING
+    assert w[CURSE] == 0
+}

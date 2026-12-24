@@ -24,6 +24,18 @@ pub fn t_adjust(level: i32, ticks: i32, par: i32, deaths: i32, close: i32) -> i3
 @export("t_wave")
 pub fn t_wave(level: i32, chamber: i32) -> i32 { wave(level, chamber) }
 
+@export("t_twist")
+pub fn t_twist(mut w: [i32], kinds: i32, fill: i32) { twist(mut w, kinds, fill) }
+
+@export("t_twists")
+pub fn t_twists(chamber: i32) -> i32 { twists(chamber) }
+
+@export("t_fill")
+pub fn t_fill(start: [i32], mut w: [i32], path: [u8], beats: i32) -> i32 { fill_time(start, mut w, path, beats) }
+
+@export("t_sand")
+pub fn t_sand(w: [i32]) -> i32 { sand_top(w) }
+
 /// Keeps the exports alive: a library only contains what its entry reaches.
 @export("t_root")
 pub fn root(flag: u32) -> u32 {
@@ -42,6 +54,10 @@ pub fn root(flag: u32) -> u32 {
         let _ = t_grade(a, 0, 0)
         let _ = t_adjust(0, 0, 0, 0, 0)
         let _ = t_wave(0, 0)
+        t_twist(mut a, 0, 0)
+        let _ = t_twists(0)
+        let _ = t_fill(a, mut b, m, 0)
+        let _ = t_sand(a)
     }
     flag
 }

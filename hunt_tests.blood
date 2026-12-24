@@ -49,3 +49,11 @@ test "every fourth chamber is a breather" {
     assert wave(50, 4) < wave(50, 3)
     assert wave(50, 4) < wave(50, 5)
 }
+
+test "twists arrive one at a time and skip the breathers" {
+    for c: i32 in 1..5 { assert twists(c) == 0 }
+    assert twists(5) == DARK && twists(7) == CURSED && twists(10) == SANDY
+    for c: i32 in 1..80 {
+        if c % 4 == 0 { assert twists(c) == 0 } else if c > 12 { assert twists(c) != 0 }
+    }
+}

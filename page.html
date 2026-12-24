@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Scarab Thief</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22-20 -20 40 40%22%3E%3Crect x=%22-20%22 y=%22-20%22 width=%2240%22 height=%2240%22 rx=%229%22 fill=%22%23f58b4f%22/%3E%3Ccircle r=%2217%22 fill=%22%23fff0c2%22/%3E%3Cpath d=%22M-10-2l-5-4M-11 4h-5M-9 10l-5 4M10-2l5-4M11 4h5M9 10l5 4%22 stroke=%22%23e0a020%22 stroke-width=%223%22 stroke-linecap=%22round%22/%3E%3Cellipse cy=%223%22 rx=%2210%22 ry=%2212.5%22 fill=%22%231fb5a5%22/%3E%3Cpath d=%22M0-6v21%22 stroke=%22%230f6a61%22 stroke-width=%222%22/%3E%3Cellipse cy=%22-9%22 rx=%227.5%22 ry=%225.5%22 fill=%22%23ffb92e%22/%3E%3C/svg%3E">
 <meta name="claude:search" content="An endless dig-and-trap platform game set in a desert tomb. You steal jeweled scarabs while mummies chase you, dig holes to trap them, break into sealed vaults and cross crumbling floors. Every chamber is generated, beaten by a bot first, and tuned to how well you play. Warm sandstone art. In the spirit of classic ladder, gold and digging games.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito+Sans:wght@500;800&display=swap">
@@ -39,6 +40,7 @@ main{max-width:1100px;margin:auto;padding:12px 16px 40px}.row{display:flex;flex-
 <main><div class="row"><button id="again">Restart chamber</button><button id="bot">Watch the bot</button><button id="mute" aria-pressed="false">Mute</button><button id="fresh">New tomb</button></div>
 <p id="keys">Move with the arrow keys or WASD. Dig left with Z, dig right with X. R restarts and P pauses.</p>
 <p>Cracked floors drop out a moment after you step on them. Grey stone can't be dug. If scarabs are sealed in a vault, dig in from above and out through the bottom. Holes close after about seven seconds, with you in them if you're slow.</p>
+<p>Deeper down, the tomb fights back. The torches go out. A red scarab speeds up every mummy once you take it. Sand rises from below, and it will bury your scarabs too.</p>
 <p>Every chamber is new, and a bot has already beaten it. How you play decides what comes next.</p></main>
 <script>
 @@ART@@
@@ -48,12 +50,12 @@ const WASM="@@WASM@@",CALM=matchMedia('(prefers-reduced-motion:reduce)').matches
 // and keeps the one whose measured difficulty is closest to what was asked for.
 function digger(){let x,P,boot;const N=900,V=30;onmessage=async e=>{const m=e.data;if(m.wasm){boot=(async()=>{x=(await WebAssembly.instantiate(m.wasm)).instance.exports;const i=n=>x.blood_alloc(n*4,8);P={w:i(N),t:i(N),beam:i(N*V),pool:i(N*V*7),log:i(700*V),out:i(8),map:x.blood_alloc(384,8),path:x.blood_alloc(700,8)}})();return}await boot;
   let best=null,tossed=0;const t0=performance.now();for(let k=0;k<400;k++){const seed=(Math.random()*2**31)|0,d=Math.max(0,Math.min(100,Math.round(m.want+(Math.random()-.5)*16)));
-    const pace=x.t_carve(seed,d,P.map,384);x.t_begin(P.w,N,P.map,384,pace,seed);const foes=new Int32Array(x.memory.buffer,P.w,N)[4];
+    const pace=x.t_carve(seed,d,P.map,384);x.t_begin(P.w,N,P.map,384,pace,seed);x.t_twist(P.w,N,m.kinds,0);const foes=new Int32Array(x.memory.buffer,P.w,N)[4];
     if(!x.t_hunt(P.w,N,V,P.t,N,P.beam,N*V,P.pool,N*V*7,P.log,700*V,P.path,700,P.out,8)){tossed++;continue}
-    const o=[...new Int32Array(x.memory.buffer,P.out,8)],grade=x.t_grade(P.out,8,foes,pace),off=Math.abs(grade-m.want);
-    if(!best||off<best.off)best={seed,d,pace,grade,off,par:o[0],path:[...new Uint8Array(x.memory.buffer,P.path,o[4])]};
+    const o=[...new Int32Array(x.memory.buffer,P.out,8)],fill=m.kinds&4?x.t_fill(P.w,N,P.t,N,P.path,700,o[4]):0;if(m.kinds&4&&!fill){tossed++;continue}const grade=x.t_grade(P.out,8,foes,pace),off=Math.abs(grade-m.want);
+    if(!best||off<best.off)best={seed,d,pace,grade,off,kinds:m.kinds,fill,par:o[0],path:[...new Uint8Array(x.memory.buffer,P.path,o[4])]};
     const ms=performance.now()-t0;if(best.off<=2||ms>m.ms)break}
-  postMessage({...best,tossed,id:m.id,want:m.want})}}
+  postMessage({...best,tossed,id:m.id,want:m.want,kinds:m.kinds})}}
 {
 const $=i=>document.getElementById(i),C=$('c'),ctx=C.getContext('2d'),U=480;
 let x,wp,mp,op,prev,worker,state='wait',room=null,pool=[],asked=0,chamber=1,level=6,best=1,tries=0,tossed=0,replay=null,step=0,acc=0,last=0,bits=0,padBits=0,joy=0,joyWas=0,latch=0,parts=[],shake=0,mute=false,ac=null,openAt=0,total=0,exitCol=0,wipe=0,need=null,after=null,run=0,sky=0;
@@ -61,24 +63,26 @@ const keys=new Set();
 try{const s=JSON.parse(localStorage.getItem('scarab')||'{}');chamber=s.chamber||1;level=s.level??6;best=s.best||1}catch{}
 const keep=()=>{try{localStorage.setItem('scarab',JSON.stringify({chamber,level,best}))}catch{}};
 // chambers
-const ask=(want,ms)=>worker.postMessage({want,ms,id:run,x:asked++});
+const ask=(want,ms,kinds=x.t_twists(chamber))=>worker.postMessage({want,ms,kinds,id:run,x:asked++});
 const target=(lv,ch)=>x.t_wave(lv,ch);
-function stock(){pool=[];run++;for(const lv of[level+4,level+9,level-5])ask(target(Math.max(0,Math.min(100,lv)),chamber+1),1300)}
-function arrive(r){if(r.id!==run)return;if(r.seed===undefined){if(need!==null)ask(Math.max(0,r.want-12),1500);return}pool.push(r);if(need!==null)enter()}
+function stock(){pool=[];run++;for(const lv of[level+4,level+9,level-5])ask(target(Math.max(0,Math.min(100,lv)),chamber+1),1300,x.t_twists(chamber+1))}
+function arrive(r){if(r.id!==run)return;if(r.seed===undefined){if(need!==null)ask(Math.max(0,r.want-12),1500,r.kinds);return}pool.push(r);if(need!==null)enter()}
 function enter(){ // take the waiting chamber nearest to what this player needs now
   const want=target(level,chamber);if(!pool.length){need=want;$('mood').textContent='Digging out the next chamber';return}
   pool.sort((a,b)=>Math.abs(a.grade-want)-Math.abs(b.grade-want));room=pool[0];need=null;tries=0;tossed+=pool.reduce((n,r)=>n+r.tossed,0);stock();wipe=1;sky=(chamber-1)%4;
   const f=after;after=null;begin();if(f)f()}
+// By twist: 1 dark, 2 cursed scarab, 4 rising sand
+const TWISTS={1:['Lights out','Look around, then move'],2:['One scarab is cursed','Take the red one and the mummies speed up'],3:['Lights out, and one scarab is cursed','Look around, then move'],4:['The sand is rising','Get the low scarabs before the sand does'],5:['Lights out, and the sand is rising','Look around, then move'],6:['Rising sand and a cursed scarab','Start low, and mind the red one']};
 const MOODS=[[18,'The tomb is asleep'],[34,'Something is stirring'],[52,'The mummies are awake'],[72,'The mummies are angry'],[101,'The tomb is cursed']];
 function begin(rep=null){if(!room)return;replay=rep;latch=0;step=0;acc=0;parts=[];openAt=0;x.t_carve(room.seed,room.d,mp,384);
-  const ease=rep?0:Math.max(0,tries-2)*2;x.t_begin(wp,900,mp,384,Math.max(11,room.pace-ease),room.seed);prev=W.slice();total=W[2];exitCol=0;for(let c=0;c<24;c++)if(W[100+c]===6)exitCol=c;
-  $('name').textContent='Chamber '+chamber;$('mood').textContent=MOODS.find(m=>room.grade<m[0])[1];state=rep?'play':'ready';$('card').hidden=true}
+  const ease=rep?0:Math.max(0,tries-2)*2;x.t_begin(wp,900,mp,384,Math.max(11,room.pace-ease),room.seed);x.t_twist(wp,900,room.kinds,room.fill);prev=W.slice();total=W[2];exitCol=0;for(let c=0;c<24;c++)if(W[100+c]===6)exitCol=c;
+  $('name').textContent='Chamber '+chamber;$('mood').textContent=TWISTS[room.kinds]?.[0]??MOODS.find(m=>room.grade<m[0])[1];state=rep?'play':'ready';$('card').hidden=true}
 function card(big,small,btn,skip){state='card';$('big').textContent=big;$('small').textContent=small;$('go').textContent=btn;$('skip').hidden=!skip;$('card').hidden=false}
 let onGo=()=>begin();
 function won(){const t=W[0],close=W[10],was=level;level=x.t_adjust(level,t,room.par,tries,close);const up=level-was,s=(t/60).toFixed(1);chamber++;best=Math.max(best,chamber);keep();
   const next=target(level,chamber),mood=next<room.grade-6?'The next one is a breather.':up>5?'The tomb noticed. The next one is tougher.':up<0?'The next one goes a little easier on you.':'Deeper you go.';
   setTimeout(()=>{card('Chamber '+(chamber-1)+' cleared',`${s} s, ${close} close ${close===1?'call':'calls'}. The bot took ${(room.par/60).toFixed(1)} s. ${mood}`,'Go deeper');onGo=()=>{enter()}},550)}
-function lost(){tries++;setTimeout(()=>{if(W[1]!==2)return;card(['Caught','Wrapped up','Entombed','Not again'][(tries-1)%4],W[2]?`${W[2]} ${W[2]===1?'scarab':'scarabs'} to go.`:'The way out was open.','Try again',tries>=3);onGo=()=>begin()},650)}
+function lost(){tries++;setTimeout(()=>{if(W[1]!==2)return;const sunk=W[6]&3072;card(sunk?'Buried':['Caught','Wrapped up','Entombed','Not again'][(tries-1)%4],sunk?sunk&2048?'The sand caught up with you.':'The sand took a scarab. Get the low ones first.':W[2]?`${W[2]} ${W[2]===1?'scarab':'scarabs'} to go.`:'The way out was open.','Try again',tries>=3);onGo=()=>begin()},650)}
 // sound
 function tone(f,d,type='square',v=.05,to=f,wait=0){if(mute||!ac)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime+wait;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(Math.max(30,to),t+d);a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(a).connect(ac.destination);o.start(t);o.stop(t+d)}
 const wake=()=>{try{ac??=new AudioContext();ac.resume()}catch{}};
@@ -91,6 +95,7 @@ function puff(c,r,n,k,up=3){if(CALM)n=n/3|0;for(let i=0;i<n;i++)parts.push({x:c*
 const tileOf=o=>[(W[o]+240)/U|0,(W[o+1]+240)/U|0];
 function sim(){prev.set(W);const inp=replay?(replay[step/12|0]??0):bits|padBits|joy|latch;latch=0;step++;x.t_tick(wp,900,inp);const e=W[6],[c,r]=tileOf(16);
   if(e&1){const n=total-W[2];tone(440*1.06**n,.09,'square',.05,660*1.06**n);tone(660*1.06**n,.14,'square',.05,880*1.06**n,.08);puff(c,r,12,0)}
+  if(e&512){tone(233,.5,'sawtooth',.06,110);tone(220,.7,'sawtooth',.06,52,.1);shake=9}
   if(e&2){tone(140,.12,'sawtooth',.06,60);puff(W[9]%24,W[9]/24|0,14,1,2)}
   if(e&4){tone(300,.25,'triangle',.09,90);shake=5}
   if(e&8){tone(90,.3,'sawtooth',.07,40);shake=9}
@@ -102,6 +107,11 @@ function sim(){prev.set(W);const inp=replay?(replay[step/12|0]??0):bits|padBits|
 const walls=SKIES.map((_,v)=>{const c=document.createElement('canvas');c.width=1152;c.height=768;g=c.getContext('2d');TOMB.bg(v);return c});
 const pose=(o,a)=>[(prev[o]+(W[o]-prev[o])*a)/10,(prev[o+1]+(W[o+1]-prev[o+1])*a)/10],far=o=>Math.abs(W[o]-prev[o])>480||Math.abs(W[o+1]-prev[o+1])>480;
 function clip(X,Y,w,h,f){g.save();g.beginPath();g.rect(X,Y,w,h);g.clip();f();g.restore()}
+// The torch: everything is lit until you move, then only what is near you, with eyes and scarabs glinting beyond.
+function dark(a){const v=Math.min(1,W[0]/90);if(!v)return;const[X,Y]=pose(16,a),q=g.createRadialGradient(X+24,Y+20,60,X+24,Y+20,225);q.addColorStop(0,'rgba(12,6,14,0)');q.addColorStop(1,`rgba(12,6,14,${.96*v})`);g.fillStyle=q;g.fillRect(0,0,1152,768);
+  const lit=(x,y)=>Math.hypot(x-X-24,y-Y-20)<150;
+  for(let i=0;i<384;i++)if(W[100+i]===5){const x=i%24*T+24,y=(i/24|0)*T+27;if(!lit(x,y)){g.globalAlpha=1-.65*v;TOMB.gold(x,y,0,W[14]===i+1);g.globalAlpha=1}}
+  for(let i=0;i<W[4];i++){const o=24+i*8,[x,y]=pose(o,a),s=W[o+2]||1;if(!lit(x+24,y+9))for(const e of[2,8])O(x+24+e*s,y+9,2.6,W[14]<0?'#ff4a3a':'#7dff9b')}}
 function scene(a){g=ctx;g.save();if(shake>0&&!CALM){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85;if(shake<.4)shake=0}
   g.drawImage(walls[sky],0,0);
   for(let r=0;r<16;r++)for(let c=0;c<24;c++){const k=at(c,r),X=c*T,Y=r*T,h=hole(c,r);
@@ -109,13 +119,15 @@ function scene(a){g=ctx;g.save();if(shake>0&&!CALM){g.translate((Math.random()-.
       if(h>0){if(k===1)TOMB.hole(X,Y,c,r);if(h<70)clip(X,Y+T-(70-h)/70*T,T,T,()=>k===7?TOMB.crumb(X,Y,c,r,0):TOMB.brick(X,Y,c,r))}else{full();if(d)clip(X,Y,T,d,()=>TOMB.hole(X,Y,c,r))}}
     else if(k===2)TOMB.stone(X,Y,c,r);
     else if(k===3){g.globalAlpha=openAt&&c===exitCol&&r<3?Math.min(1,(now-openAt)/400):1;if(openAt&&c===exitCol&&r<3&&now-openAt<1600)G(X+24,Y+24,60,'rgba(255,240,170,.5)');TOMB.ladder(X,Y,c,r);g.globalAlpha=1}
-    else if(k===4)TOMB.rope(X,Y,c,r);else if(k===5)TOMB.gold(X+24,Y+27+(CALM?0:Math.sin(now/300+c)*2),c)}
+    else if(k===4)TOMB.rope(X,Y,c,r);else if(k===5){const bad=W[14]===r*24+c+1,y=Y+27+(CALM?0:Math.sin(now/300+c)*2);if(bad)G(X+24,y,34+(CALM?0:Math.sin(now/200)*5),'rgba(255,60,30,.6)');TOMB.gold(X+24,y,c,bad)}}
   for(let i=0;i<W[4];i++){const o=24+i*8,[X,Y]=far(o)?[W[o]/10,W[o+1]/10]:pose(o,a),m=W[o+3],trap=m===2,wig=trap&&W[o+4]<60&&!CALM?Math.sin(now/25)*3:0;
-    g.save();g.translate(X+24+wig,Y+48+(trap?5:0));g.scale(W[o+2]||1,1);TOMB.foe({i,trap,up:m===4||m===5,s:trap?0:Math.sin(now/90+i*2)});if(W[o+5]){g.scale(.6,.6);TOMB.gold(-26,-40,i)}g.restore()}
+    g.save();g.translate(X+24+wig,Y+48+(trap?5:0));g.scale(W[o+2]||1,1);TOMB.foe({i,trap,mad:W[14]<0,up:m===4||m===5,s:trap?0:Math.sin(now/90+i*2)});if(W[o+5]){g.scale(.6,.6);TOMB.gold(-26,-40,i)}g.restore()}
   if(W[1]!==2){const[X,Y]=pose(16,a),m=W[19],go=!!W[23]&&state==='play';g.save();g.translate(X+24,Y+48);g.scale(W[18]||1,1);TOMB.hero({go,s:go?Math.sin(now/55):0,up:m===4||m===5,dig:W[8]>0});g.restore()}
+  if(W[15]){g.save();g.translate(0,x.t_sand(wp,900)/10);if(W[0]>480)TOMB.sand();g.restore()}
+  if(room.kinds&1&&!replay)dark(a);
   parts=parts.filter(p=>(p.l-=.03)>0);for(const p of parts){p.x+=p.vx;p.y+=p.vy;p.vy+=.35;g.globalAlpha=p.l;R(p.x,p.y,p.s,p.s,p.c)}g.globalAlpha=1;
   if(wipe>0){wipe-=CALM?1:.035;const y=(1-wipe)*860;R(0,y,1152,768,'#e2ae66');for(let i=0;i<30;i++)O(i*40,y,16+(i*7)%13,'#e2ae66')}
-  const m=state==='pause'?'Paused':replay&&state==='play'?'Bot playing':state==='ready'?'Move to start':'';if(m){g.font='400 34px "Lilita One",Impact,sans-serif';g.textAlign='center';g.lineWidth=8;g.strokeStyle='#3a2013';g.lineJoin='round';g.strokeText(m,576,752);g.fillStyle='#fff0c2';g.fillText(m,576,752)}
+  const m=state==='pause'?'Paused':replay&&state==='play'?'Bot playing':state==='ready'?TWISTS[room.kinds]?.[1]??'Move to start':'';if(m){g.font='400 34px "Lilita One",Impact,sans-serif';g.textAlign='center';g.lineWidth=8;g.strokeStyle='#3a2013';g.lineJoin='round';g.strokeText(m,576,752);g.fillStyle='#fff0c2';g.fillText(m,576,752)}
   g.restore();$('got').textContent=(total-W[2])+' of '+total;$('time').textContent=(W[0]/60).toFixed(1)}
 function frame(t){const dt=Math.min(60,t-last);last=t;now=t;joypad();if(state==='ready'&&(bits|padBits|joy|latch))state='play';
   if(state==='play'){acc+=dt;while(acc>=1000/60&&state==='play'){acc-=1000/60;sim()}}else acc=0;if(room)scene(state==='play'?acc/(1000/60):1);requestAnimationFrame(frame)}

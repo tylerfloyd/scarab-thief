@@ -37,6 +37,10 @@ pub const NEAR: u64 = 11
 pub const DIGS: u64 = 12
 /// Floor tiles that are open or giving way. Zero lets a tick skip the whole map.
 pub const LOOSE: u64 = 13
+/// One more than the cursed scarab's cell, or -1 once it has been taken.
+pub const CURSE: u64 = 14
+/// Ticks the sand needs to fill the tomb. Zero means there is none.
+pub const FILL: u64 = 15
 
 pub const PLAYER: u64 = 16
 pub const STRIDE: u64 = 8
@@ -68,6 +72,17 @@ pub const EV_LOST: i32 = 32
 pub const EV_WON: i32 = 64
 pub const EV_STEAL: i32 = 128
 pub const EV_FALL: i32 = 256
+pub const EV_CURSE: i32 = 512
+/// The sand covered a scarab, or the player.
+pub const EV_SWALLOW: i32 = 1024
+pub const EV_BURIED: i32 = 2048
+
+// Twists, as bits. The dark is only drawn: the rules and the bot ignore it.
+pub const DARK: i32 = 1
+pub const CURSED: i32 = 2
+pub const SANDY: i32 = 4
+/// How long the sand waits before it starts to rise.
+pub const SAND_WAIT: i32 = 480
 
 pub const RUN: i32 = 40
 pub const FALL: i32 = 48
@@ -273,6 +288,11 @@ fn move_player(mut w: [i32], input: u32) {
         w[TILES + i] = EMPTY
         w[LEFT] -= 1
         event(mut w, EV_GOLD)
+        if w[CURSE] == i.to_i32() + 1 {
+            w[CURSE] = -1
+            w[PACE] = std.num.max(w[PACE], std.num.min(w[PACE] * 7 / 5, 36))
+            event(mut w, EV_CURSE)
+        }
         if w[LEFT] == 0 { open_exit(mut w) }
     }
     if w[LEFT] == 0 && p.y <= 0 { w[STATUS] = WON; event(mut w, EV_WON) }
@@ -443,7 +463,7 @@ fn move_mummy(mut w: [i32], me: i32) {
     }
     let nc = col_of(g.x)
     let nr = col_of(g.y)
-    if g.gold == 0 && inside(nc, nr) && g.x == nc * U && w[TILES + cell(nc, nr).to_u64()] == GOLD && roll(mut w, 4) == 0 {
+    if g.gold == 0 && inside(nc, nr) && g.x == nc * U && w[TILES + cell(nc, nr).to_u64()] == GOLD && w[CURSE] != cell(nc, nr) + 1 && roll(mut w, 4) == 0 {
         w[TILES + cell(nc, nr).to_u64()] = EMPTY
         g.gold = 1
         g.timer = CARRY_TICKS
@@ -513,6 +533,29 @@ fn touch(mut w: [i32]) {
     w[NEAR] = if near { 30 } else if w[NEAR] > 0 { w[NEAR] - 1 } else { 0 }
 }
 
+/// Height of the sand's surface. It stops level with the top floor.
+pub fn sand_top(w: [i32]) -> i32 {
+    let low = (ROWS - 1) * U
+    if w[FILL] == 0 || w[TICK] <= SAND_WAIT { return low }
+    low - std.num.min(w[TICK] - SAND_WAIT, w[FILL]) * 12 * U / w[FILL]
+}
+
+/// Sand up to the neck ends the run, and so does losing a scarab under it. Mummies start again from the top.
+fn flood(mut w: [i32]) {
+    let neck = sand_top(w) - U / 4
+    let r = (neck + U - 1) / U
+    for c: i32 in 0..COLS { if w[TILES + cell(c, r).to_u64()] == GOLD { lose(mut w); event(mut w, EV_SWALLOW); break } }
+    if w[PLAYER + 1] >= neck { lose(mut w); event(mut w, EV_BURIED) }
+    for k in 0..w[MUMMIES] {
+        let g = load(w, mummy_at(k))
+        if g.y < neck { continue }
+        if g.gold > 0 { give_back(mut w); g.gold = 0 }
+        respawn(mut w, mut g)
+        save(mut w, mummy_at(k), g)
+        event(mut w, EV_CRUSH)
+    }
+}
+
 /// Advances the world one sixtieth of a second.
 pub fn tick(mut w: [i32], input: u32) {
     w[EVENTS] = 0
@@ -522,6 +565,7 @@ pub fn tick(mut w: [i32], input: u32) {
     if w[STATUS] == WON { return }
     for i in 0..w[MUMMIES] { move_mummy(mut w, i) }
     heal(mut w)
+    if w[FILL] > 0 { flood(mut w) }
     touch(mut w)
 }
 
@@ -544,6 +588,19 @@ pub fn begin(mut w: [i32], map: [u8], pace: i32, seed: i32) {
             fresh.moving = -1
             save(mut w, mummy_at(w[MUMMIES]), fresh)
             w[MUMMIES] += 1
+        }
+    }
+}
+
+/// Adds twists to a fresh world. `fill` is how long the sand takes to rise.
+pub fn twist(mut w: [i32], kinds: i32, fill: i32) {
+    if (kinds & SANDY) != 0 { w[FILL] = fill }
+    if (kinds & CURSED) != 0 && w[LEFT] > 1 {
+        let skip = ((w[SEED] >> 4) & 32767) % w[LEFT]
+        for i in 0..(COLS * ROWS).to_u64() {
+            if w[TILES + i] != GOLD { continue }
+            if skip == 0 { w[CURSE] = i.to_i32() + 1; break }
+            skip -= 1
         }
     }
 }

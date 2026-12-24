@@ -186,5 +186,21 @@ pub fn adjust(level: i32, ticks: i32, par: i32, deaths: i32, close: i32) -> i32 
 pub fn wave(level: i32, chamber: i32) -> i32 {
     let k = chamber % 4
     let lift: i32 = if k == 0 { -12 } else if k == 1 { 0 } else if k == 2 { 4 } else { 10 }
+    let kinds = twists(chamber)
+    if (kinds & DARK) != 0 { lift -= 10 }
+    if (kinds & SANDY) != 0 { lift -= 5 }
     std.num.clamp(level + lift, 0, 100)
+}
+
+/// Which twists a chamber has. Each is introduced alone, then they rotate, then they pair up.
+pub fn twists(chamber: i32) -> i32 {
+    if chamber == 5 { return DARK }
+    if chamber == 7 { return CURSED }
+    if chamber == 10 { return SANDY }
+    if chamber < 13 || chamber % 4 == 0 { return 0 }
+    let k = (chamber - chamber / 4) % 3
+    let one: i32 = if k == 0 { DARK } else if k == 1 { CURSED } else { SANDY }
+    if chamber < 20 || chamber % 4 != 3 { return one }
+    let pair = chamber / 4 % 3
+    if pair == 0 { DARK | CURSED } else if pair == 1 { CURSED | SANDY } else { DARK | SANDY }
 }
