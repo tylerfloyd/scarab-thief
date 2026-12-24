@@ -177,3 +177,23 @@ pub fn grade(out: [i32], mummies: i32, pace: i32) -> i32 {
     let secs = out[0] / 60
     std.num.clamp(out[3] / 6 + out[1] * 3 + out[2] * 2 + secs / 3 + mummies * 4 + (pace - 15), 0, 100)
 }
+
+/// The fastest sand that someone following the bot's route at half its speed would always stay ahead of.
+/// Returns zero if that sand is too slow to matter, or if it spoils the bot's run. `w` is a scratch world.
+pub fn fill_time(start: [i32], mut w: [i32], path: [u8], beats: i32) -> i32 {
+    copy(mut w, 0, start, 0)
+    let fill: i32 = 1200
+    for b in 0..beats.to_u64() {
+        for _ in 0..BEAT {
+            tick(mut w, path[b].to_u32())
+            let climb = (ROWS - 1) * U - U / 4 - w[PLAYER + 1]
+            let late = w[TICK] * 2 - SAND_WAIT
+            if late > 0 { fill = std.num.max(fill, late * 12 * U / climb + 1) }
+        }
+    }
+    if fill > w[TICK] * 5 { return 0 }
+    copy(mut w, 0, start, 0)
+    w[FILL] = fill
+    for b in 0..beats.to_u64() { for _ in 0..BEAT { tick(mut w, path[b].to_u32()) } }
+    if w[STATUS] == WON { fill } else { 0 }
+}
