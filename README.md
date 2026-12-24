@@ -24,3 +24,15 @@ WebAssembly builds need `wasm-ld` and a Clang newer than 18. Point `BLOOD_CC` at
 Merging to `main` tests, builds and publishes the game to Cloudflare (`.github/workflows/ci.yml`). It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 The misspelled `scarabtheif.com` redirects here through a separate Worker in `redirect/`. The pipeline does not deploy it: run `npx wrangler deploy -c redirect/wrangler.jsonc` after changing it.
+
+## Apple TV
+
+`apple-tv/` is a native tvOS app that runs the same Blood rules and draws with the same `art.js`. It needs a Mac with Xcode and Blood.
+
+```sh
+apple-tv/build-engine.sh            # compile the rules for Apple TV and copy art.js; run after changing either
+node apple-tv/render-music.mjs      # only after changing music.js: records it as loops (needs Chrome)
+open apple-tv/ScarabThief.xcodeproj # pick your team under Signing, pick your Apple TV, press Run
+```
+
+To check that the rules match the web build, compare `node apple-tv/parity.mjs` with the app launched with `-fingerprint`.
