@@ -45,7 +45,12 @@ pub const FILL: u64 = 15
 pub const PLAYER: u64 = 16
 pub const STRIDE: u64 = 8
 pub const MAX_MUMMIES: i32 = 8
+/// What kind each mummy is, one cell per mummy.
+pub const KINDS: u64 = 88
 pub const TILES: u64 = 100
+/// One cell per mummy. A sleeper counts down to getting up. A sprinter counts its wind-up, its charge
+/// (above CHARGE) and its rest (below zero). The Pharaoh counts scarabs taken.
+pub const NERVE: u64 = 484
 pub const HOLES: u64 = 500
 pub const SIZE: u64 = 900
 
@@ -76,11 +81,33 @@ pub const EV_CURSE: i32 = 512
 /// The sand covered a scarab, or the player.
 pub const EV_SWALLOW: i32 = 1024
 pub const EV_BURIED: i32 = 2048
+pub const EV_WAKE: i32 = 4096
+pub const EV_CHARGE: i32 = 8192
+pub const EV_STUN: i32 = 16384
 
 // Twists, as bits. The dark is only drawn: the rules and the bot ignore it.
 pub const DARK: i32 = 1
 pub const CURSED: i32 = 2
 pub const SANDY: i32 = 4
+pub const SLEEPY: i32 = 8
+pub const SWIFT: i32 = 16
+pub const BOSS: i32 = 32
+
+// Kinds of mummy. A sleeper that wakes becomes a plain one.
+pub const PLAIN: i32 = 0
+pub const SLEEPER: i32 = 1
+pub const SPRINTER: i32 = 2
+pub const PHARAOH: i32 = 3
+/// How long a sleeper stirs before it gets up. It is harmless until then.
+pub const STIR_TICKS: i32 = 45
+pub const WIND_TICKS: i32 = 30
+pub const CHARGE: i32 = 100
+pub const CHARGE_TICKS: i32 = 90
+pub const REST_TICKS: i32 = 75
+/// Faster than the player.
+pub const SPRINT: i32 = 50
+/// How long the Pharaoh recoils, harmless, after each scarab you take.
+pub const STUN_TICKS: i32 = 100
 /// How long the sand waits before it starts to rise.
 pub const SAND_WAIT: i32 = 480
 
@@ -288,6 +315,7 @@ fn move_player(mut w: [i32], input: u32) {
         w[TILES + i] = EMPTY
         w[LEFT] -= 1
         event(mut w, EV_GOLD)
+        recoil(mut w)
         if w[CURSE] == i.to_i32() + 1 {
             w[CURSE] = -1
             w[PACE] = std.num.max(w[PACE], std.num.min(w[PACE] * 7 / 5, 36))
@@ -302,6 +330,88 @@ fn move_player(mut w: [i32], input: u32) {
 fn open_exit(mut w: [i32]) {
     event(mut w, EV_OPEN)
     for i in 0..(COLS * ROWS).to_u64() { if w[TILES + i] == HIDDEN { w[TILES + i] = LADDER } }
+    for i in 0..w[MUMMIES] { rouse(mut w, i) }
+}
+
+pub fn kind_of(w: [i32], me: i32) -> i32 { w[KINDS + me.to_u64()] }
+
+/// Whether a mummy can hurt anyone just now.
+pub fn harmless(w: [i32], me: i32, g: Actor) -> bool {
+    let kind = kind_of(w, me)
+    g.mode == TRAPPED || kind == SLEEPER || (kind == PHARAOH && g.timer > 0)
+}
+
+fn rouse(mut w: [i32], me: i32) {
+    let at = NERVE + me.to_u64()
+    if kind_of(w, me) == SLEEPER && w[at] == 0 { w[at] = STIR_TICKS; event(mut w, EV_WAKE) }
+}
+
+/// Every scarab you take knocks the Pharaoh back for a moment, then leaves him faster.
+fn recoil(mut w: [i32]) {
+    for i in 0..w[MUMMIES] {
+        if kind_of(w, i) != PHARAOH { continue }
+        w[mummy_at(i) + 4] = STUN_TICKS
+        w[NERVE + i.to_u64()] += 1
+        event(mut w, EV_STUN)
+    }
+}
+
+/// The Pharaoh drifts straight at the player, through walls and over holes.
+fn haunt(mut w: [i32], me: i32, mut g: Actor) {
+    if g.timer > 0 { g.timer -= 1; return }
+    let p = load(w, PLAYER)
+    let by = std.num.min(w[PACE] / 2 + w[NERVE + me.to_u64()], 28)
+    let dx = p.x - g.x
+    let dy = p.y - g.y
+    let far = std.num.max(if dx < 0 { -dx } else { dx }, if dy < 0 { -dy } else { dy })
+    if dx != 0 { g.face = if dx < 0 { -1 } else { 1 } }
+    if far <= by { g.x = p.x; g.y = p.y } else { g.x += dx * by / far; g.y += dy * by / far }
+}
+
+/// Sleepers wake when someone comes near on their floor, or digs anywhere close on it.
+fn doze(mut w: [i32], me: i32, g: Actor) {
+    let p = load(w, PLAYER)
+    let at = NERVE + me.to_u64()
+    let dx = if g.x > p.x { g.x - p.x } else { p.x - g.x }
+    let reach: i32 = if w[DIGGING] > 0 { 7 } else { 3 }
+    if col_of(p.y) == col_of(g.y) && dx <= reach * U { rouse(mut w, me) }
+    if w[at] > 0 { w[at] -= 1; if w[at] == 0 { w[KINDS + me.to_u64()] = PLAIN } }
+    // Digging the floor out from under one wakes it at once.
+    if !held(w, g) { w[at] = 0; w[KINDS + me.to_u64()] = PLAIN }
+}
+
+/// Whether the player is on the same floor with nothing solid between.
+fn sees(w: [i32], g: Actor) -> bool {
+    let p = load(w, PLAYER)
+    let r = col_of(g.y)
+    if col_of(p.y) != r { return false }
+    let a = std.num.min(col_of(g.x), col_of(p.x))
+    let b = std.num.max(col_of(g.x), col_of(p.x))
+    for c in a..b { if solid(tile(w, c, r)) { return false } }
+    b - a <= 10
+}
+
+/// A sprinter that sees you braces, then charges in a straight line, then has to rest.
+/// Returns whether it is busy with that.
+fn sprint(mut w: [i32], me: i32, mut g: Actor) -> bool {
+    let at = NERVE + me.to_u64()
+    if w[at] == 0 {
+        if !sees(w, g) || g.y != col_of(g.y) * U { return false }
+        let p = load(w, PLAYER)
+        g.face = if p.x < g.x { -1 } else { 1 }
+        w[at] = WIND_TICKS
+        event(mut w, EV_CHARGE)
+    }
+    if w[at] < 0 { w[at] += 1; return true }
+    g.moving = -1
+    w[at] -= 1
+    if w[at] == 0 { w[at] = CHARGE + CHARGE_TICKS }
+    if w[at] == CHARGE { w[at] = -REST_TICKS }
+    if w[at] > CHARGE {
+        let dir = g.face
+        if !walk(w, mut g, dir, SPRINT) { w[at] = -REST_TICKS }
+    }
+    true
 }
 
 /// Whether a mummy believes it can go from one tile to its neighbour. It never suspects holes.
@@ -384,6 +494,7 @@ fn decide(mut w: [i32], me: i32, g: Actor) -> i32 {
 /// Whether an earlier mummy already stands where this one wants to go.
 fn crowded(w: [i32], me: i32, x: i32, y: i32) -> bool {
     for i in 0..me {
+        if kind_of(w, i) == SLEEPER { continue }
         let o = load(w, mummy_at(i))
         let dx = o.x - x
         let dy = o.y - y
@@ -409,6 +520,9 @@ fn respawn(mut w: [i32], mut g: Actor) {
 /// `moving` holds a mummy's current direction, so it only thinks when it reaches a tile's centre.
 fn move_mummy(mut w: [i32], me: i32) {
     let g = load(w, mummy_at(me))
+    let kind = kind_of(w, me)
+    if kind == PHARAOH { haunt(mut w, me, mut g); save(mut w, mummy_at(me), g); return }
+    if kind == SLEEPER { doze(mut w, me, g); return }
     let pace = w[PACE]
     let c = col_of(g.x)
     let r = col_of(g.y)
@@ -430,6 +544,7 @@ fn move_mummy(mut w: [i32], me: i32) {
         g.y = r * U
         g.mode = TRAPPED
         g.timer = TRAP_TICKS
+        w[NERVE + me.to_u64()] = 0
         event(mut w, EV_TRAP)
         if g.gold > 0 {
             let up = TILES + cell(c, r - 1).to_u64()
@@ -441,6 +556,8 @@ fn move_mummy(mut w: [i32], me: i32) {
         // A mummy dropping into a hole stops at the bottom of it.
         if is_hole(w, c, nr) && g.y > nr * U { g.y = nr * U }
         g.moving = -1
+        w[NERVE + me.to_u64()] = 0
+    } else if kind == SPRINTER && sprint(mut w, me, mut g) {
     } else {
         let centred = g.x == c * U && g.y == r * U
         if centred || g.moving < 0 { g.moving = decide(mut w, me, g) }
@@ -495,6 +612,7 @@ fn heal(mut w: [i32]) {
         let p = load(w, PLAYER)
         if col_of(p.x) == c && col_of(p.y) == r { lose(mut w) }
         for k in 0..w[MUMMIES] {
+            if kind_of(w, k) == PHARAOH { continue }
             let g = load(w, mummy_at(k))
             if col_of(g.x) == c && col_of(g.y) == r {
                 // A crushed mummy gives back anything it could not drop.
@@ -523,7 +641,7 @@ fn touch(mut w: [i32]) {
     let near = false
     for i in 0..w[MUMMIES] {
         let g = load(w, mummy_at(i))
-        if g.mode == TRAPPED { continue }
+        if harmless(w, i, g) { continue }
         let dx = if g.x > p.x { g.x - p.x } else { p.x - g.x }
         let dy = if g.y > p.y { g.y - p.y } else { p.y - g.y }
         if dx < U * 11 / 20 && dy < U * 13 / 20 { lose(mut w) }
@@ -548,8 +666,9 @@ fn flood(mut w: [i32]) {
     if w[PLAYER + 1] >= neck { lose(mut w); event(mut w, EV_BURIED) }
     for k in 0..w[MUMMIES] {
         let g = load(w, mummy_at(k))
-        if g.y < neck { continue }
+        if g.y < neck || kind_of(w, k) == PHARAOH { continue }
         if g.gold > 0 { give_back(mut w); g.gold = 0 }
+        if kind_of(w, k) == SLEEPER { w[KINDS + k.to_u64()] = PLAIN }
         respawn(mut w, mut g)
         save(mut w, mummy_at(k), g)
         event(mut w, EV_CRUSH)
@@ -601,6 +720,44 @@ pub fn twist(mut w: [i32], kinds: i32, fill: i32) {
             if w[TILES + i] != GOLD { continue }
             if skip == 0 { w[CURSE] = i.to_i32() + 1; break }
             skip -= 1
+        }
+    }
+    if (kinds & SWIFT) != 0 { for i in 0..w[MUMMIES] { if i % 3 == 0 { w[KINDS + i.to_u64()] = SPRINTER } } }
+    if (kinds & SLEEPY) != 0 { lay_sleepers(mut w) }
+    if (kinds & BOSS) != 0 {
+        // He brings at most two helpers and starts at the top, on the far side.
+        let me = std.num.min(w[MUMMIES], 2)
+        w[MUMMIES] = me + 1
+        let x: i32 = if w[PLAYER] < COLS * U / 2 { (COLS - 2) * U } else { U }
+        save(mut w, mummy_at(me), Actor { x, y: U, face: 1, mode: WALK, timer: STUN_TICKS, gold: 0, skip: -1, moving: 0 })
+        w[KINDS + me.to_u64()] = PHARAOH
+    }
+}
+
+/// Swaps half the walking mummies for sleepers, beside the scarabs they guard.
+fn lay_sleepers(mut w: [i32]) {
+    w[MUMMIES] = (w[MUMMIES] + 1) / 2
+    let count = 2 + w[MUMMIES] / 2
+    let first = ((w[SEED] >> 3) & 32767) % (COLS * ROWS)
+    for k in 0..COLS * ROWS {
+        if count == 0 || w[MUMMIES] >= MAX_MUMMIES { return }
+        // A step that shares no factor with 384 visits every tile once, in a scattered order.
+        let i = (first + k * 149) % (COLS * ROWS)
+        if w[TILES + i.to_u64()] != GOLD { continue }
+        let r = i / COLS
+        let side: i32 = if k % 2 == 0 { 1 } else { -1 }
+        for s: i32 in 0..2 {
+            let c = i % COLS + (if s == 0 { side } else { -side })
+            if !inside(c, r) || w[TILES + cell(c, r).to_u64()] != EMPTY { continue }
+            let under = tile(w, c, r + 1)
+            let gap = c * U - w[PLAYER]
+            if (under != BRICK && under != STONE) || (r * U == w[PLAYER + 1] && gap < 6 * U && gap > -6 * U) { continue }
+            let me = w[MUMMIES]
+            save(mut w, mummy_at(me), Actor { x: c * U, y: r * U, face: -side, mode: WALK, timer: 0, gold: 0, skip: -1, moving: -1 })
+            w[KINDS + me.to_u64()] = SLEEPER
+            w[MUMMIES] += 1
+            count -= 1
+            break
         }
     }
 }

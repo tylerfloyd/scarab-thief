@@ -3,7 +3,7 @@ import GameController
 /// Controller, Siri Remote and keyboard state, read once per frame.
 struct Input {
   static let left: UInt32 = 1, right: UInt32 = 2, up: UInt32 = 4, down: UInt32 = 8, digLeft: UInt32 = 16, digRight: UInt32 = 32
-  static let go: UInt32 = 64, pause: UInt32 = 128, restart: UInt32 = 256, moves: UInt32 = 63
+  static let go: UInt32 = 64, pause: UInt32 = 128, restart: UInt32 = 256, skip: UInt32 = 512, moves: UInt32 = 63
 
   /// What the `go` button is called on whatever is connected.
   static var goName: String {
@@ -15,6 +15,11 @@ struct Input {
     }
     return GCKeyboard.coalesced != nil ? "Enter" : "the clickpad"
     #endif
+  }
+
+  /// What the `skip` button is called.
+  static var skipName: String {
+    switch goName { case "✕": "△"; case "A": "Y"; case "Enter": "S"; default: "Play/Pause" }
   }
 
   private static func aim(_ pad: GCControllerDirectionPad) -> UInt32 {
@@ -32,16 +37,17 @@ struct Input {
         if p.buttonX.isPressed || p.leftShoulder.isPressed || p.leftTrigger.isPressed { m |= digLeft }
         if p.buttonB.isPressed || p.rightShoulder.isPressed || p.rightTrigger.isPressed { m |= digRight }
         if p.buttonA.isPressed { m |= go }
+        if p.buttonY.isPressed { m |= skip }
         if p.buttonMenu.isPressed { m |= pause }
         if p.buttonOptions?.isPressed == true { m |= restart }
       } else if let p = c.microGamepad {
         m |= aim(p.dpad)
         if p.buttonA.isPressed { m |= go | (facing < 0 ? digLeft : digRight) }
-        if p.buttonX.isPressed { m |= pause }
+        if p.buttonX.isPressed { m |= pause | skip }
       }
     }
     if let k = GCKeyboard.coalesced?.keyboardInput {
-      let keys: [(GCKeyCode, UInt32)] = [(.leftArrow, left), (.rightArrow, right), (.upArrow, up), (.downArrow, down), (.keyZ, digLeft), (.keyX, digRight), (.returnOrEnter, go), (.keyP, pause), (.keyR, restart)]
+      let keys: [(GCKeyCode, UInt32)] = [(.leftArrow, left), (.rightArrow, right), (.upArrow, up), (.downArrow, down), (.keyZ, digLeft), (.keyX, digRight), (.returnOrEnter, go), (.keyP, pause), (.keyR, restart), (.keyS, skip)]
       for (code, bit) in keys where k.button(forKeyCode: code)?.isPressed == true { m |= bit }
     }
     return m

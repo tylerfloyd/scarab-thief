@@ -127,7 +127,7 @@ pub fn hunt(start: [i32], width: u64, mut w: [i32], mut beam: [i32], mut pool: [
                 let v = -(w[LEFT] * 100) - maps[m][cell(c, r).to_u64()]
                 for i in 0..w[MUMMIES] {
                     let g = load(w, mummy_at(i))
-                    if g.mode == TRAPPED { continue }
+                    if harmless(w, i, g) { continue }
                     let dx = if g.x > w[PLAYER] { g.x - w[PLAYER] } else { w[PLAYER] - g.x }
                     let dy = if g.y > w[PLAYER + 1] { g.y - w[PLAYER + 1] } else { w[PLAYER + 1] - g.y }
                     if dx + dy < 3 * U { v -= (3 * U - dx - dy) * 2 / U }
