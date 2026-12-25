@@ -80,7 +80,7 @@ function begin(rep=null){if(!room)return;replay=rep;latch=0;step=0;acc=0;parts=[
 function card(big,small,btn,skip){state='card';$('big').textContent=big;$('small').textContent=small;$('go').textContent=btn;$('skip').hidden=!skip;$('card').hidden=false}
 let onGo=()=>begin();
 function won(){const t=W[0],close=W[10],was=level;level=x.t_adjust(level,t,room.par,tries,close);const up=level-was,s=(t/60).toFixed(1);chamber++;best=Math.max(best,chamber);keep();
-  const next=target(level,chamber),mood=next<room.grade-6?'The next one is a breather.':up>5?'The tomb noticed. The next one is tougher.':up<0?'The next one goes a little easier on you.':'Deeper you go.';
+  const next=target(level,chamber),mood=next<room.grade-6?'The next one is a breather.':up>4?'The tomb noticed. The next one is tougher.':up<0?'The next one goes a little easier on you.':'Deeper you go.';
   setTimeout(()=>{card(room.kinds&32?'You robbed the Pharaoh':'Chamber '+(chamber-1)+' cleared',`${s} s, ${close} close ${close===1?'call':'calls'}. The bot took ${(room.par/60).toFixed(1)} s. ${mood}`,'Go deeper');onGo=()=>{enter()}},550)}
 function lost(){tries++;setTimeout(()=>{if(W[1]!==2)return;const sunk=W[6]&3072;card(sunk?'Buried':['Caught','Wrapped up','Entombed','Not again'][(tries-1)%4],sunk?sunk&2048?'The sand caught up with you.':'The sand took a scarab. Get the low ones first.':W[2]?`${W[2]} ${W[2]===1?'scarab':'scarabs'} to go.`:'The way out was open.','Try again',tries>=3);onGo=()=>begin()},650)}
 // sound

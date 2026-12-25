@@ -45,6 +45,14 @@ test "good play raises the level and dying lowers it" {
     assert adjust(0, 9000, 1000, 9, 9) == 0
 }
 
+test "climbs are gentler, drops are not" {
+    assert adjust(20, 1000, 1000, 0, 0) == 28
+    assert adjust(20, 2000, 1000, 0, 0) == 25
+    assert adjust(20, 3000, 1000, 0, 0) == 23
+    assert adjust(20, 9000, 1000, 0, 0) == 21
+    assert adjust(20, 9000, 1000, 2, 0) == 15
+}
+
 test "every fourth chamber is a breather" {
     assert wave(50, 4) < wave(50, 3)
     assert wave(50, 4) < wave(50, 5)
