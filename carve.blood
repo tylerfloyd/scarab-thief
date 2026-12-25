@@ -179,6 +179,8 @@ pub fn adjust(level: i32, ticks: i32, par: i32, deaths: i32, close: i32) -> i32 
     let step: i32 = if ticks < par * 3 / 2 { 9 } else if ticks < par * 5 / 2 { 6 } else if ticks < par * 4 { 3 } else { 1 }
     if close >= 6 { step -= 2 }
     if deaths > 0 { step -= 3 * deaths }
+    // Climbs are about 15% gentler than drops, rounded to a whole level.
+    if step > 0 { step = (step * 85 + 50) / 100 }
     std.num.clamp(level + std.num.clamp(step, -14, 9), 0, 100)
 }
 
