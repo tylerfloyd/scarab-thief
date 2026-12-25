@@ -91,7 +91,7 @@ func fingerprint() -> String {
   let hunter = Hunter(), again = World()
   var won = 0
   for s in 1...24 {
-    let seed = UInt32(s * 104729), d = Int32(s * 4), kinds = Int32(s % 8)
+    let seed = UInt32(s * 104729), d = Int32(s * 4), kinds = Int32(s * 5 % 64)
     let room = hunter.hunt(seed: seed, d: d, kinds: kinds), fill = room?.fill ?? 0
     mix(fill)
     mix(again.begin(seed: seed, d: d, kinds: kinds, fill: fill))

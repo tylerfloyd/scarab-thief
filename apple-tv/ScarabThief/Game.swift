@@ -19,11 +19,15 @@ final class Game: SKScene {
 
   private let sand = SKSpriteNode(), crest = SKSpriteNode(color: UIColor(red: 0.95, green: 0.8, blue: 0.52, alpha: 0.45), size: CGSize(width: 1152, height: 4)), shade = SKSpriteNode(), curse = SKSpriteNode()
   private var eyes: [SKSpriteNode] = []
-  /// By twist: 1 dark, 2 cursed scarab, 4 rising sand. The same words as page.html.
+  /// By twist: 1 dark, 2 cursed scarab, 4 rising sand, 8 sleepers, 16 sprinter, 32 Pharaoh. The same words as page.html.
   private static let twists: [Int32: (String, String)] = [
     1: ("Lights out", "Look around, then move"), 2: ("One scarab is cursed", "Take the red one and the mummies speed up"),
     3: ("Lights out, and one scarab is cursed", "Look around, then move"), 4: ("The sand is rising", "Get the low scarabs before the sand does"),
     5: ("Lights out, and the sand is rising", "Look around, then move"), 6: ("Rising sand and a cursed scarab", "Start low, and mind the red one"),
+    8: ("Some mummies are asleep", "Digging wakes them, and so does walking by"), 16: ("One mummy is a sprinter", "The red headband charges in a straight line"),
+    32: ("The Pharaoh walks", "Walls won’t stop him. Taking a scarab will, for a moment"), 9: ("Lights out, and something is asleep", "Remember where they lie"),
+    24: ("Sleepers and a sprinter", "Tread lightly, and mind the red headband"), 10: ("Sleepers and a cursed scarab", "Tread lightly, and mind the red one"),
+    33: ("The Pharaoh walks in the dark", "Taking a scarab stuns him for a moment"),
   ]
 
   /// Lets the Menu button leave the app when nothing is being played.
@@ -96,6 +100,16 @@ final class Game: SKScene {
     }
   }
 
+  /// Whether to offer a way past a chamber.
+  private var stuck: Bool { world[1] == 2 && tries >= 3 }
+
+  /// Moves on to a new chamber of the same number, a little easier.
+  private func skip() {
+    level = t_adjust(level, room!.par * 9, room!.par, 3, 0)
+    if !botPlays { UserDefaults.standard.set([Int(chamber), Int(level), Int(best)], forKey: "progress") }
+    next()
+  }
+
   private func begin() {
     guard let room else { return }
     let ease = botPlays ? 0 : max(0, tries - 2) * 2
@@ -128,7 +142,7 @@ final class Game: SKScene {
         chamber += 1; best = max(best, chamber)
         if !botPlays { UserDefaults.standard.set([Int(chamber), Int(level), Int(best)], forKey: "progress") }
         let mine = String(format: "%.1f", Double(world[0]) / 60), bots = String(format: "%.1f", Double(room!.par) / 60)
-        show("Chamber \(chamber - 1) cleared", "\(mine) s. The bot took \(bots) s.", "to go deeper") { [self] in next() }
+        show(room!.kinds & 32 != 0 ? "You robbed the Pharaoh" : "Chamber \(chamber - 1) cleared", "\(mine) s. The bot took \(bots) s.", "to go deeper") { [self] in next() }
       } else {
         tries += 1
         let sunk = world[6] & 3072
@@ -145,7 +159,7 @@ final class Game: SKScene {
     last = time; now = time * 1000
     let input = Input.read(facing: world[18]), hit = input & ~held
     held = input
-    if phase == .card { if hit & Input.go != 0 { onGo(); held |= Input.moves } }
+    if phase == .card { if hit & Input.go != 0 { onGo(); held |= Input.moves } else if hit & Input.skip != 0, stuck { skip() } }
     else if hit & Input.restart != 0, room != nil, phase != .over, phase != .digging { if phase == .play, world[0] > 120 { tries += 1 }; begin() }
     else if hit & Input.pause != 0 { phase = phase == .play ? .pause : phase == .pause ? .play : phase }
     else if hit & Input.moves != 0 { if phase == .pause { phase = .play }; latch |= hit & Input.moves }
@@ -161,7 +175,7 @@ final class Game: SKScene {
     case .ready: hint.text = Self.twists[room!.kinds]?.1 ?? "Move to start"
     case .pause: hint.text = "Paused"
     case .play, .over: hint.text = botPlays ? "Bot playing" : ""
-    case .card: hint.text = ""; button.text = "Press \(Input.goName) \(goal)"
+    case .card: hint.text = ""; button.text = "Press \(Input.goName) \(goal)" + (stuck ? ", or \(Input.skipName) to skip this chamber" : "")
     case .digging: break
     }
   }
@@ -244,14 +258,30 @@ final class Game: SKScene {
       foe.isHidden = i >= world[4]
       if foe.isHidden { continue }
       let o = 24 + i * 8, mode = world[o + 3], trapped = mode == 2, climbing = mode == 4 || mode == 5
+      let kind = world[88 + i], nerve = world[484 + i], out = world[o + 4] > 0
+      foe.zPosition = kind == 3 ? 5.6 : 3; foe.zRotation = 0; foe.alpha = 1
+      foe.xScale = world[o + 2] < 0 ? -1 : 1; foe.yScale = 1
+      loot[i].isHidden = world[o + 5] == 0
+      eyes[i].isHidden = night == 0 || kind == 3 || (kind == 1 && nerve == 0) || lit(spot(o, a))
+      eyes[i].texture = art.texture("eyes(\(world[14] < 0))", CGRect(x: 0, y: 0, width: 12, height: 6))
+      if kind == 3 {
+        foe.texture = art.texture("king({out:\(out)})", Self.body, time: Double(Int(now / 260 / (2 * .pi) * 24) % 24) / 24 * 2 * .pi * 260)
+        foe.position = spot(o, a); foe.xScale *= 1.15; foe.yScale = 1.15; foe.alpha = out ? 0.55 : 1
+        continue
+      }
+      if kind == 1 {
+        foe.texture = art.texture("sleeper({up:\(nerve == 0 ? 0 : Double(45 - nerve) / 45)})", Self.body, time: nerve == 0 ? Double(Int(now / 90) % 42) * 90 : 0)
+        foe.position = spot(o, a)
+        if nerve > 0 { foe.position.x += sin(now / 18) * 2 }
+        continue
+      }
       let beat = Int((now / 90 + Double(i * 2)) / (2 * .pi) * 12) % 12, swing = Double(beat) / 12 * 2 * .pi
-      foe.texture = art.texture("foe({i:0,trap:\(trapped),mad:\(world[14] < 0),up:\(climbing),s:\(trapped ? 0 : sin(swing))})", Self.body, time: swing * 90)
+      foe.texture = art.texture("foe({i:0,trap:\(trapped),swift:\(kind == 2),mad:\(world[14] < 0),up:\(climbing),s:\(trapped ? 0 : sin(swing))})", Self.body, time: swing * 90)
       foe.position = spot(o, a)
       if trapped { foe.position.y -= 5; if world[o + 4] < 60 { foe.position.x += sin(now / 25) * 3 } }
-      foe.xScale = world[o + 2] < 0 ? -1 : 1
-      eyes[i].isHidden = night == 0 || lit(foe.position)
-      eyes[i].texture = art.texture("eyes(\(world[14] < 0))", CGRect(x: 0, y: 0, width: 12, height: 6))
-      loot[i].isHidden = world[o + 5] == 0
+      if kind == 2, nerve > 0 {
+        if nerve > 100 { foe.zRotation = -0.28 * foe.xScale } else { foe.position.x += sin(now / 18) * 2 }
+      }
     }
     hero.isHidden = world[1] == 2
     let mode = world[19], going = world[23] != 0 && phase == .play, beat = Int(now / 55 / (2 * .pi) * 12) % 12

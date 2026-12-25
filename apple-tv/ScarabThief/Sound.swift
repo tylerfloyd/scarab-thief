@@ -55,6 +55,9 @@ final class Sound {
     let pitch = pow(1.06, Double(taken))
     if events & 1 != 0 { play([(440 * pitch, 660 * pitch, 0.09, .square, 0.05, 0), (660 * pitch, 880 * pitch, 0.14, .square, 0.05, 0.08)]) }
     if events & 512 != 0 { play([(233, 110, 0.5, .saw, 0.06, 0), (220, 52, 0.7, .saw, 0.06, 0.1)]) }
+    if events & 4096 != 0 { play([(180, 260, 0.5, .triangle, 0.08, 0), (120, 170, 0.4, .saw, 0.03, 0.15)]) }
+    if events & 8192 != 0 { play([(150, 420, 0.35, .saw, 0.06, 0), (520, 520, 0.12, .square, 0.04, 0.36)]) }
+    if events & 16384 != 0 { play([(620, 90, 0.6, .triangle, 0.08, 0), (90, 45, 0.6, .saw, 0.05, 0.05)]) }
     if events & 2 != 0 { play([(140, 60, 0.12, .saw, 0.06, 0)]) }
     if events & 4 != 0 { play([(300, 90, 0.25, .triangle, 0.09, 0)]) }
     if events & 8 != 0 { play([(90, 40, 0.3, .saw, 0.07, 0)]) }

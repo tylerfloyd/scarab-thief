@@ -189,18 +189,25 @@ pub fn wave(level: i32, chamber: i32) -> i32 {
     let kinds = twists(chamber)
     if (kinds & DARK) != 0 { lift -= 10 }
     if (kinds & SANDY) != 0 { lift -= 5 }
+    if (kinds & SLEEPY) != 0 { lift -= 6 }
     std.num.clamp(level + lift, 0, 100)
 }
 
 /// Which twists a chamber has. Each is introduced alone, then they rotate, then they pair up.
+/// The Pharaoh comes every tenth chamber from 15 on, and puts the lights out from 35.
 pub fn twists(chamber: i32) -> i32 {
     if chamber == 5 { return DARK }
+    if chamber == 6 { return SLEEPY }
     if chamber == 7 { return CURSED }
+    if chamber == 9 { return SWIFT }
     if chamber == 10 { return SANDY }
     if chamber < 13 || chamber % 4 == 0 { return 0 }
-    let k = (chamber - chamber / 4) % 3
-    let one: i32 = if k == 0 { DARK } else if k == 1 { CURSED } else { SANDY }
-    if chamber < 20 || chamber % 4 != 3 { return one }
-    let pair = chamber / 4 % 3
-    if pair == 0 { DARK | CURSED } else if pair == 1 { CURSED | SANDY } else { DARK | SANDY }
+    if chamber % 10 == 5 { return if chamber < 35 { BOSS } else { BOSS | DARK } }
+    if chamber < 20 || chamber % 4 != 3 {
+        let k = (chamber - chamber / 4) % 5
+        return if k == 0 { DARK } else if k == 1 { SLEEPY } else if k == 2 { CURSED } else if k == 3 { SWIFT } else { SANDY }
+    }
+    let k = chamber / 4 % 6
+    if k == 0 { DARK | SLEEPY } else if k == 1 { CURSED | SANDY } else if k == 2 { SLEEPY | SWIFT }
+        else if k == 3 { DARK | SANDY } else if k == 4 { CURSED | SLEEPY } else { DARK | CURSED }
 }
