@@ -14,7 +14,7 @@ final class Game: SKScene {
 
   private let field = SKNode(), backdrop = SKSpriteNode(), hero = SKSpriteNode(), dig = SKSpriteNode()
   private var tiles: [SKSpriteNode] = [], heals: [SKSpriteNode] = [], foes: [SKSpriteNode] = [], loot: [SKSpriteNode] = []
-  private let title = SKLabelNode(), status = SKLabelNode(), hint = SKLabelNode()
+  private let title = SKLabelNode(), status = SKLabelNode(), hint = SKLabelNode(), policy = SKLabelNode()
   private let cardNode = SKNode(), big = SKLabelNode(), small = SKLabelNode(), button = SKLabelNode()
 
   private let sand = SKSpriteNode(), crest = SKSpriteNode(color: UIColor(red: 0.95, green: 0.8, blue: 0.52, alpha: 0.45), size: CGSize(width: 1152, height: 4)), shade = SKSpriteNode(), curse = SKSpriteNode()
@@ -80,6 +80,8 @@ final class Game: SKScene {
     write(big, 96, CGPoint(x: 960, y: 600), .center, in: cardNode)
     write(small, 36, CGPoint(x: 960, y: 520), .center, in: cardNode)
     write(button, 44, CGPoint(x: 960, y: 420), .center, in: cardNode)
+    write(policy, 28, CGPoint(x: 960, y: 70), .center, in: cardNode)
+    policy.text = "Collects no data. Privacy and help: scarabthief.com/privacy"
     button.fontColor = UIColor(red: 1, green: 0.81, blue: 0.3, alpha: 1)
     if botPlays { chamber = Int32(max(1, UserDefaults.standard.integer(forKey: "chamber"))) }  // for testing: -bot -chamber 5
     if !botPlays, let saved = UserDefaults.standard.array(forKey: "progress") as? [Int] { chamber = Int32(saved[0]); level = Int32(saved[1]); best = Int32(saved[2]) }
@@ -175,7 +177,7 @@ final class Game: SKScene {
     case .ready: hint.text = Self.twists[room!.kinds]?.1 ?? "Move to start"
     case .pause: hint.text = "Paused"
     case .play, .over: hint.text = botPlays ? "Bot playing" : ""
-    case .card: hint.text = ""; button.text = "Press \(Input.goName) \(goal)" + (stuck ? ", or \(Input.skipName) to skip this chamber" : "")
+    case .card: hint.text = ""; policy.isHidden = room != nil; button.text = "Press \(Input.goName) \(goal)" + (stuck ? ", or \(Input.skipName) to skip this chamber" : "")
     case .digging: break
     }
   }

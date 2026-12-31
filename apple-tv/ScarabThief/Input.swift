@@ -44,6 +44,7 @@ struct Input {
         m |= aim(p.dpad)
         if p.buttonA.isPressed { m |= go | (facing < 0 ? digLeft : digRight) }
         if p.buttonX.isPressed { m |= pause | skip }
+        if p.buttonMenu.isPressed { m |= pause }
       }
     }
     if let k = GCKeyboard.coalesced?.keyboardInput {

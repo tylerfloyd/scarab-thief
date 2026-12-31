@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdirSync,readFileSync,rmSync,writeFileSync,mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {crc32,deflateSync,inflateSync} from 'node:zlib';
 const here=import.meta.dirname,cat=join(here,'ScarabThief/Assets.xcassets'),tmp=mkdtempSync(join(tmpdir(),'icon-'));
 const LAYERS=['Front','Middle','Back'],info={author:'xcode',version:1};
 const draw=(jobs)=>jobs.map(({w,h,layers})=>{
@@ -16,13 +17,23 @@ const draw=(jobs)=>jobs.map(({w,h,layers})=>{
   if(layers.includes('Middle')){g.fillStyle='#fff0c2';g.beginPath();g.arc(cx,112*u,84*u,0,7);g.fill()}
   if(layers.includes('Front')){g.save();g.translate(cx,112*u);g.scale(3.9*u,3.9*u);TOMB.gold(0,0);g.restore()}
   return c.toDataURL()});
+// Chrome always writes an alpha channel, and Apple rejects one on the back layer. Rewrites a PNG without it.
+const opaque=(b)=>{
+  const w=b.readUInt32BE(16),h=b.readUInt32BE(20),idat=[];
+  for(let o=8;o<b.length;o+=b.readUInt32BE(o)+12)if(b.toString('latin1',o+4,o+8)==='IDAT')idat.push(b.subarray(o+8,o+8+b.readUInt32BE(o)));
+  const p=inflateSync(Buffer.concat(idat)),n=w*4+1,out=Buffer.alloc((w*3+1)*h);
+  for(let y=0;y<h;y++){const f=p[y*n];for(let i=0;i<w*4;i++){const at=y*n+1+i,l=i>3?p[at-4]:0,u=y?p[at-n]:0,c=i>3&&y?p[at-n-4]:0,e=l+u-c,dl=Math.abs(e-l),du=Math.abs(e-u),dc=Math.abs(e-c);
+    p[at]+=[0,l,u,(l+u)>>1,dl<=du&&dl<=dc?l:du<=dc?u:c][f];if(i%4<3)out[y*(w*3+1)+1+(i>>2)*3+i%4]=p[at]}}
+  const chunk=(t,d)=>{const x=Buffer.concat([Buffer.from(t),d]),z=Buffer.alloc(x.length+8);z.writeUInt32BE(d.length);x.copy(z,4);z.writeUInt32BE(crc32(x),x.length+4);return z};
+  const head=Buffer.from(b.subarray(16,29));head[9]=2;
+  return Buffer.concat([b.subarray(0,8),chunk('IHDR',head),chunk('IDAT',deflateSync(out,{level:9})),chunk('IEND',Buffer.alloc(0))])};
 const save=(dir,json,files={})=>{mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'Contents.json'),JSON.stringify({...json,info},null,2)+'\n');for(const f in files)writeFileSync(join(dir,f),files[f])};
 const jobs=[];
 for(const[w,h]of[[400,240],[800,480],[1280,768]])for(const l of LAYERS)jobs.push({w,h,layers:[l]});
 for(const[w,h]of[[1920,720],[3840,1440],[2320,720],[4640,1440]])jobs.push({w,h,layers:LAYERS});
 writeFileSync(join(tmp,'i.html'),`<body><script>const CALM=false;</script><script>${readFileSync(join(here,'../art.js'),'utf8')}</script><script>const out=(${draw})(${JSON.stringify(jobs)});document.body.textContent=out.join('\\n')</script>`);
 const dom=execFileSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless','--no-first-run',`--user-data-dir=${join(tmp,'chrome')}`,'--dump-dom','file://'+join(tmp,'i.html')],{maxBuffer:2**28,stdio:['ignore','pipe','ignore'],timeout:60000}).toString();
-const png=[...dom.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map(m=>Buffer.from(m[1],'base64'));
+const png=[...dom.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map((m,i)=>{const b=Buffer.from(m[1],'base64');return jobs[i].layers.includes('Back')?opaque(b):b});
 if(png.length!==jobs.length)throw Error(`drew ${png.length} of ${jobs.length}`);
 rmSync(tmp,{recursive:true,force:true,maxRetries:5});
 const brand=join(cat,'App Icon & Top Shelf Image.brandassets'),img=(scales)=>({images:scales.map((_,i)=>({filename:`${i+1}x.png`,idiom:'tv',scale:`${i+1}x`}))});

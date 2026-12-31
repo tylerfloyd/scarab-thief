@@ -37,4 +37,6 @@ node apple-tv/render-icon.mjs       # only after changing the scarab in art.js: 
 open apple-tv/ScarabThief.xcodeproj # pick your team under Signing, pick your Apple TV, press Run
 ```
 
+`apple-tv/STORE.md` has the App Store text. Raise `CURRENT_PROJECT_VERSION` before each new upload.
+
 To check that the rules match the web build, compare `node apple-tv/parity.mjs` with the app launched with `-fingerprint`.

@@ -1,7 +1,7 @@
 {
   "name": "scarab-thief",
   "compatibility_date": "2026-11-01",
-  // Static only. .assetsignore limits the upload to index.html.
+  // Static only. .assetsignore limits the upload to the three pages.
   "assets": { "directory": "." },
   "workers_dev": true,
   "routes": [
