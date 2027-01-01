@@ -28,9 +28,14 @@ struct Input {
     return abs(x) > abs(y) ? (x < 0 ? left : right) : (y < 0 ? down : up)
   }
 
-  /// `facing` is -1 or 1. The Siri Remote has one dig button, which digs that way.
+  /// Set when Back is pressed on the Siri Remote. A quick press can fall between two frames, so it can't be polled.
+  private static var back = false
+  /// Which way Play/Pause is digging while held. Digging turns the thief around, so this can't follow `facing`.
+  private static var behind: UInt32 = 0
+
+  /// `facing` is -1 or 1. On the Siri Remote the center digs that way and Play/Pause digs the other way.
   static func read(facing: Int) -> UInt32 {
-    var m: UInt32 = 0
+    var m: UInt32 = 0, turn = false
     for c in GCController.controllers() {
       if let p = c.extendedGamepad {
         m |= aim(p.dpad) | aim(p.leftThumbstick)
@@ -41,12 +46,18 @@ struct Input {
         if p.buttonMenu.isPressed { m |= pause }
         if p.buttonOptions?.isPressed == true { m |= restart }
       } else if let p = c.microGamepad {
-        m |= aim(p.dpad)
-        if p.buttonA.isPressed { m |= go | (facing < 0 ? digLeft : digRight) }
-        if p.buttonX.isPressed { m |= pause | skip }
-        if p.buttonMenu.isPressed { m |= pause }
+        // Button A is a press anywhere, ring included. The first Siri Remote has no ring, so it moves by touch.
+        let ring = p.dpads[GCInputDirectionalCardinalDpad], center = p.buttons[GCInputDirectionalCenterButton]
+        m |= aim(ring ?? p.dpad)
+        if p.buttonA.isPressed { m |= go }
+        if (ring == nil ? p.buttonA : center)?.isPressed == true { m |= facing < 0 ? digLeft : digRight }
+        if p.buttonX.isPressed { m |= skip; turn = true }
+        if p.buttonMenu.pressedChangedHandler == nil { p.buttonMenu.pressedChangedHandler = { _, _, down in if down { back = true } } }
       }
     }
+    behind = !turn ? 0 : behind != 0 ? behind : facing < 0 ? digRight : digLeft
+    m |= behind
+    if back { back = false; m |= pause }
     if let k = GCKeyboard.coalesced?.keyboardInput {
       let keys: [(GCKeyCode, UInt32)] = [(.leftArrow, left), (.rightArrow, right), (.upArrow, up), (.downArrow, down), (.keyZ, digLeft), (.keyX, digRight), (.returnOrEnter, go), (.keyP, pause), (.keyR, restart), (.keyS, skip)]
       for (code, bit) in keys where k.button(forKeyCode: code)?.isPressed == true { m |= bit }

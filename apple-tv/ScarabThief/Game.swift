@@ -6,12 +6,15 @@ final class Game: SKScene {
   private let T: CGFloat = 48
   private let art = Art(), digger = Digger(), world = World(), sound = Sound()
   private var prev = [Int32](repeating: 0, count: 900)
-  private var phase = Phase.digging, room: Room?
+  private var phase = Phase.digging, room: Room?, dug: Room?
   private var chamber: Int32 = 1, level: Int32 = 6, best: Int32 = 1, tries: Int32 = 0, total = 0
   private var held: UInt32 = 0, latch: UInt32 = 0, last = 0.0, spare = 0.0, now = 0.0, step = 0
   private var onGo: () -> Void = {}, goal = ""
   private let botPlays = ProcessInfo.processInfo.arguments.contains("-bot")
 
+  /// How much of the screen is left on each side of the chamber, in its units.
+  private static let side: CGFloat = (1920 * 768 / 1080 - 1152) / 2
+  private let wings = [SKSpriteNode(), SKSpriteNode()]
   private let field = SKNode(), backdrop = SKSpriteNode(), hero = SKSpriteNode(), dig = SKSpriteNode()
   private var tiles: [SKSpriteNode] = [], heals: [SKSpriteNode] = [], foes: [SKSpriteNode] = [], loot: [SKSpriteNode] = []
   private let title = SKLabelNode(), status = SKLabelNode(), hint = SKLabelNode(), policy = SKLabelNode()
@@ -19,6 +22,7 @@ final class Game: SKScene {
 
   private let sand = SKSpriteNode(), crest = SKSpriteNode(color: UIColor(red: 0.95, green: 0.8, blue: 0.52, alpha: 0.45), size: CGSize(width: 1152, height: 4)), shade = SKSpriteNode(), curse = SKSpriteNode()
   private var eyes: [SKSpriteNode] = []
+  private var plates: [(SKLabelNode, SKShapeNode)] = []
   /// By twist: 1 dark, 2 cursed scarab, 4 rising sand, 8 sleepers, 16 sprinter, 32 Pharaoh. The same words as page.html.
   private static let twists: [Int32: (String, String)] = [
     1: ("Lights out", "Look around, then move"), 2: ("One scarab is cursed", "Take the red one and the mummies speed up"),
@@ -35,8 +39,8 @@ final class Game: SKScene {
 
   override func didMove(to view: SKView) {
     backgroundColor = UIColor(red: 0.227, green: 0.125, blue: 0.075, alpha: 1)
-    field.setScale(1.2)
-    field.position = CGPoint(x: (1920 - 1152 * 1.2) / 2, y: 1080 - 124)
+    field.setScale(1080 / 768)
+    field.position = CGPoint(x: Self.side * 1080 / 768, y: 1080)
     addChild(field)
     place(backdrop, z: 0)
     backdrop.size = CGSize(width: 1152, height: 768)
@@ -49,6 +53,15 @@ final class Game: SKScene {
       heal.position = CGPoint(x: tile.position.x, y: tile.position.y - T)
       tiles.append(tile); heals.append(heal)
     }
+    // The chamber is 3:2, so solid rock and more sky fill the rest of the screen.
+    for (i, wing) in wings.enumerated() {
+      place(wing, z: 0); wing.size = CGSize(width: Self.side, height: 768); wing.xScale = -1
+      wing.position.x = i == 0 ? 0 : 1152 + Self.side
+    }
+    for r in 3..<16 { for c in [-3, -2, -1, 24, 25, 26] {
+      let rock = SKSpriteNode(texture: square("stone(0,0,\(abs(c + r) % 2))")); place(rock, z: 1)
+      rock.size = CGSize(width: T, height: T); rock.position = CGPoint(x: CGFloat(c) * T, y: -CGFloat(r) * T)
+    } }
     place(dig, z: 2)
     for _ in 0..<8 {
       let foe = SKSpriteNode(), gold = SKSpriteNode(texture: gold())
@@ -64,16 +77,19 @@ final class Game: SKScene {
     curse.texture = Self.glow(80, from: 0, UIColor(red: 1, green: 0.24, blue: 0.12, alpha: 0.6), .clear)
     sand.anchorPoint = CGPoint(x: 0, y: 1); sand.texture = art.texture("sand()", CGRect(x: 0, y: -10, width: 1152, height: 650)); sand.size = CGSize(width: 1152, height: 650)
     // Sand and darkness are cut to the picture. The torch is a hole in a dark sheet that moves with the player.
-    let frame = SKCropNode(), mask = SKSpriteNode(color: .white, size: CGSize(width: 1152, height: 768))
-    mask.anchorPoint = CGPoint(x: 0, y: 1); frame.maskNode = mask; frame.zPosition = 4.5; field.addChild(frame); frame.addChild(sand)
+    let frame = SKCropNode(), mask = SKSpriteNode(color: .white, size: CGSize(width: 1152 + 2 * Self.side, height: 768))
+    mask.anchorPoint = CGPoint(x: 0, y: 1); mask.position.x = -Self.side; frame.maskNode = mask; frame.zPosition = 4.5; field.addChild(frame); frame.addChild(sand)
     let night = UIColor(red: 0.047, green: 0.024, blue: 0.055, alpha: 0.96)
     shade.texture = Self.glow(2700, from: 60, night.withAlphaComponent(0), night, to: 225); shade.size = CGSize(width: 2700, height: 2700); shade.zPosition = 0.5; frame.addChild(shade)
     crest.anchorPoint = CGPoint(x: 0, y: 1); crest.zPosition = 0.6; frame.addChild(crest)
 
-    write(title, 40, CGPoint(x: 270, y: 1080 - 104), .left)
-    write(status, 36, CGPoint(x: 1650, y: 1080 - 104), .right)
-    write(hint, 40, CGPoint(x: 960, y: 56), .center)
-    hint.zPosition = 6
+    write(title, 40, CGPoint(x: 110, y: 1080 - 84), .left)
+    write(status, 36, CGPoint(x: 1810, y: 1080 - 84), .right)
+    write(hint, 40, CGPoint(x: 960, y: 76), .center)
+    for n in [title, status, hint] {
+      let plate = SKShapeNode(); plate.fillColor = UIColor(red: 0.1, green: 0.05, blue: 0.03, alpha: 0.72); plate.strokeColor = .clear; plate.zPosition = -0.1
+      n.zPosition = n === hint ? 7 : 5.3; n.addChild(plate); plates.append((n, plate))  // the Pharaoh, at 5.6, walks in front of the top two
+    }
     let shade = SKShapeNode(rect: CGRect(x: 0, y: 0, width: 1920, height: 1080))
     shade.fillColor = UIColor(red: 0.176, green: 0.086, blue: 0.043, alpha: 0.8); shade.strokeColor = .clear
     cardNode.addChild(shade); cardNode.zPosition = 10; addChild(cardNode)
@@ -87,19 +103,30 @@ final class Game: SKScene {
     if !botPlays, let saved = UserDefaults.standard.array(forKey: "progress") as? [Int] { chamber = Int32(saved[0]); level = Int32(saved[1]); best = Int32(saved[2]) }
     let again = chamber > 1
     show("Scarab Thief", again ? "You’re at chamber \(chamber). Your deepest is \(best)." : "Steal every scarab, then climb out the top. Dig holes to trap the mummies.", again ? "to keep going" : "to play") { [self] in next() }
+    prepare()
     sound.music(chamber: chamber)
     if botPlays { onGo() }
   }
 
   // MARK: Chambers
 
+  /// Starts on the next chamber while a card is up, so it's ready when the player is.
+  private func prepare() {
+    digger.ask(t_wave(level, chamber), kinds: t_twists(chamber), seconds: 0.8) { [self] found in
+      guard let found else { prepare(); return }
+      dug = found
+      if phase == .digging { enter() }
+    }
+  }
+
   private func next() {
     phase = .digging; cardNode.isHidden = true; tries = 0; hint.text = "Digging out the next chamber"
-    digger.ask(t_wave(level, chamber), kinds: t_twists(chamber), seconds: 0.8) { [self] found in
-      guard let found else { next(); return }
-      room = found
-      begin()
-    }
+    if dug != nil { enter() }
+  }
+
+  private func enter() {
+    room = dug; dug = nil
+    begin()
   }
 
   /// Whether to offer a way past a chamber.
@@ -109,7 +136,7 @@ final class Game: SKScene {
   private func skip() {
     level = t_adjust(level, room!.par * 9, room!.par, 3, 0)
     if !botPlays { UserDefaults.standard.set([Int(chamber), Int(level), Int(best)], forKey: "progress") }
-    next()
+    prepare(); next()
   }
 
   private func begin() {
@@ -118,7 +145,9 @@ final class Game: SKScene {
     world.begin(seed: room.seed, d: room.d, pace: max(11, room.pace - ease), kinds: room.kinds, fill: room.fill)
     for i in 0..<900 { prev[i] = world.w[i] }
     total = world[2]; latch = 0; step = 0; spare = 0
-    backdrop.texture = art.texture("bg(\((chamber - 1) % 4))", CGRect(x: 0, y: 0, width: 1152, height: 768))
+    let wall = art.texture("bg(\((chamber - 1) % 4))", CGRect(x: 0, y: 0, width: 1152, height: 768)), strip = Self.side / 1152
+    backdrop.texture = wall
+    for (i, wing) in wings.enumerated() { wing.texture = SKTexture(rect: CGRect(x: i == 0 ? 0 : 1 - strip, y: 0, width: strip, height: 1), in: wall) }
     title.text = "Chamber \(chamber)" + (Self.twists[room.kinds].map { "   \($0.0)" } ?? "")
     sound.music(chamber: chamber)
     cardNode.isHidden = true
@@ -145,6 +174,7 @@ final class Game: SKScene {
         if !botPlays { UserDefaults.standard.set([Int(chamber), Int(level), Int(best)], forKey: "progress") }
         let mine = String(format: "%.1f", Double(world[0]) / 60), bots = String(format: "%.1f", Double(room!.par) / 60)
         show(room!.kinds & 32 != 0 ? "You robbed the Pharaoh" : "Chamber \(chamber - 1) cleared", "\(mine) s. The bot took \(bots) s.", "to go deeper") { [self] in next() }
+        prepare()
       } else {
         tries += 1
         let sunk = world[6] & 3072
@@ -174,11 +204,16 @@ final class Game: SKScene {
     field.isHidden = room == nil
     if room != nil { draw(phase == .play ? CGFloat(spare * 60) : 1) }
     switch phase {
-    case .ready: hint.text = Self.twists[room!.kinds]?.1 ?? "Move to start"
+    case .ready: hint.text = Self.twists[room!.kinds]?.1 ?? (Input.goName == "the clickpad" ? "Press the ring to move, the center to dig ahead, Play/Pause to dig behind" : "Move to start")
     case .pause: hint.text = "Paused"
     case .play, .over: hint.text = botPlays ? "Bot playing" : ""
     case .card: hint.text = ""; policy.isHidden = room != nil; button.text = "Press \(Input.goName) \(goal)" + (stuck ? ", or \(Input.skipName) to skip this chamber" : "")
     case .digging: break
+    }
+    for (n, plate) in plates {
+      let w = n.frame.width, left = n === title ? 0 : n === status ? -w : -w / 2
+      plate.isHidden = n.text?.isEmpty != false
+      if plate.userData?["w"] as? CGFloat != w { plate.userData = ["w": w]; plate.path = CGPath(roundedRect: CGRect(x: left - 20, y: -16, width: w + 40, height: 60), cornerWidth: 18, cornerHeight: 18, transform: nil) }
     }
   }
 

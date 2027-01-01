@@ -49,4 +49,4 @@ Data collection: No, we do not collect data from this app.
 
 ## Review notes
 
-No account or internet connection is needed. The game works with the Siri Remote alone: swipe or touch the edges of the clickpad to move, press the center to dig the way you are facing, and press Back or Play/Pause to pause. After three failed tries at a chamber, the game offers to skip it. New kinds of chambers start at chamber 5.
+No account or internet connection is needed. The game works with the Siri Remote alone: press the ring around the clickpad to move, press the center to dig ahead, press Play/Pause to dig behind, and press Back to pause. After three failed tries at a chamber, the game offers to skip it. New kinds of chambers start at chamber 5.
